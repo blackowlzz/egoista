@@ -1,0 +1,28 @@
+[package]
+name = "egoista-store"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+egoista-contracts = { path = "../contracts" }
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+rusqlite = { version = "0.40", features = ["bundled"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+aes = "0.8"
+sha2 = "0.10"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+getrandom = "0.3"
+regex = "1"
+unicode-normalization = "0.1"
+dirs = "6"
+indexmap = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }
