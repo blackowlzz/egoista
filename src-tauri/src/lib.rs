@@ -39,6 +39,22 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 handle.state::<server_supervisor::ServerSupervisor>().start(&handle).await;
             });
+            // SIGTERM / SIGINT (a service manager, Ctrl+C in a terminal) must stop the sidecar too:
+            // the window-close path below does not run for a signal.
+            #[cfg(unix)]
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    use tokio::signal::unix::{SignalKind, signal};
+                    let (Ok(mut term), Ok(mut int)) =
+                        (signal(SignalKind::terminate()), signal(SignalKind::interrupt()))
+                    else {
+                        return;
+                    };
+                    tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
+                    handle.exit(0); // runs RunEvent::ExitRequested -> stops the server and terminals
+                });
+            }
             // Created here, not from config alone, so the bridge runs before the page's own scripts.
             let cfg = app.config().app.windows[0].clone();
             tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
