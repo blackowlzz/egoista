@@ -14,12 +14,12 @@ protocol, so the Node server and the Rust server can be diffed against each othe
 | `proc` | `packages/proc` (spawn_cli, jsonrpc, frames, kill, mcp stdio bridge, usage log) | phase 1 |
 | `store` | `apps/server` sqlite/store/history/checkpoint | phase 1 |
 | `host` | `apps/desktop/src/host` (PTY terminals, git, gh, project files) | phase 1 |
-| `adapter-{claude-code,codex,grok,acp,cursor,opencode,antigravity,pi}` | `packages/adapter-*` | phase 2 |
+| `adapter-claude-code` | `packages/adapter-claude-code` (the only provider kept) | phase 2 (in progress) |
 | `server` | orchestrator + WS protocol (`apps/server`) | phase 3 |
 | `src-tauri` | `apps/desktop` Electron main: window + `window.yolren` bridge + host channel done; menu, tray, updater, supervisor, side-chat window todo | phase 3 (started) |
 | `design-agent` | `packages/design-agent` | phase 4 |
 
-Not ported: `apps/mobile` (separate Expo app), Electron-only code (replaced by Tauri APIs).
+Not ported (decision: only Claude Code is needed): adapters codex, grok, acp, cursor, opencode, antigravity, pi; `apps/mobile` (separate Expo app), Electron-only code (replaced by Tauri APIs).
 
 ## Rules for every crate
 
