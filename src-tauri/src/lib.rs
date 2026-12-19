@@ -3,7 +3,7 @@
 mod commands;
 mod host_link;
 
-use tauri::{Emitter, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 
 pub fn run() {
     tauri::Builder::default()
@@ -40,6 +40,12 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running egoista");
+        .build(tauri::generate_context!())
+        .expect("error while building egoista")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                let link = app.state::<host_link::HostLink>();
+                tauri::async_runtime::block_on(link.shutdown());
+            }
+        });
 }
