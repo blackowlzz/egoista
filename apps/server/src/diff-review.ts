@@ -1,0 +1,729 @@
+import type { DiffDecision, DiffFile, DiffHunk, DiffLine, SessionDiff } from '@harness/contracts'
+import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { captureCli, spawnCli } from '@harness/proc/cli'
+import { realpathSync } from 'node:fs'
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import { z } from 'zod'
+import { snapshotBase, takeSnapshot } from './checkpoint.js'
+import { canonicalCheckoutRoot } from './checkout-access.js'
+import { readFilePatch, readReviewPatches } from './review-patches.js'
+import type { Store } from './store.js'
+import { gitEnvironment } from './git-environment.js'
+
+const run = promisify(execFile)
+
+type ParsedHunk = { value: DiffHunk; patch: string }
+type ParsedFile = { value: DiffFile; patch: string; targetId: string; hunks: ParsedHunk[] }
+type ParsedDiff = { value: SessionDiff; files: ParsedFile[] }
+type DecisionReader = Pick<Store, 'diffDecisions'>
+
+export class StaleDiffSnapshotError extends Error {
+  constructor() {
+    super('Refresh the diff and try again.')
+    this.name = 'StaleDiffSnapshotError'
+  }
+}
+
+export async function readSessionDiff(
+  repoPath: string,
+  threadId: string,
+  store: Store,
+): Promise<SessionDiff> {
+  return (await parseDiff(repoPath, threadId, store)).value
+}
+
+/** Read the current checkout against HEAD without enabling destructive review actions. */
+export async function readWorkspaceDiff(repoPath: string): Promise<SessionDiff> {
+  return (await parseDiff(repoPath, `workspace-${digest(repoPath)}`)).value
+}
+
+export async function reviewDiffHunk(
+  repoPath: string,
+  threadId: string,
+  version: string,
+  filePath: string,
+  hunkId: string,
+  decision: DiffDecision,
+  store: Store,
+  onReject?: (rejected: RejectedFiles) => void,
+): Promise<SessionDiff> {
+  const diff = await currentDiff(repoPath, threadId, version, store, filePath)
+  const file = diff.files.find((entry) => entry.value.path === filePath)
+  const hunk = file?.hunks.find((entry) => entry.value.id === hunkId)
+  if (!file || !hunk) throw new Error('diff hunk not found')
+
+  const target = hunkTarget(hunkId)
+  if (decision === 'reject')
+    await reject(repoPath, threadId, file, hunk.patch, target, store, onReject)
+  store.setDiffDecision(threadId, target, decision)
+  return readSessionDiff(repoPath, threadId, store)
+}
+
+export async function reviewDiffFile(
+  repoPath: string,
+  threadId: string,
+  version: string,
+  filePath: string,
+  decision: DiffDecision,
+  store: Store,
+  onReject?: (rejected: RejectedFiles) => void,
+): Promise<SessionDiff> {
+  const diff = await currentDiff(repoPath, threadId, version, store, filePath)
+  const file = diff.files.find((entry) => entry.value.path === filePath)
+  if (!file) throw new Error('diff file not found')
+
+  const target = fileTarget(file.targetId)
+  if (decision === 'reject')
+    await reject(repoPath, threadId, file, file.patch, target, store, onReject)
+  store.setDiffDecision(threadId, target, decision)
+  return readSessionDiff(repoPath, threadId, store)
+}
+
+/** One file a reject wrote: its bytes before and after (null: there was no file). */
+type FileBytes = { path: string; before: Buffer | null; after: Buffer | null }
+
+/** What one reject took out: the files it wrote, as they were, and the decision it replaced. */
+export type RejectedFiles = {
+  target: string
+  previous: DiffDecision | undefined
+  files: FileBytes[]
+}
+
+/** Above this, a reject is not kept to be put back: it would sit in memory until the next turn. */
+const UNDO_BYTES = 32 * 1024 * 1024
+
+/** The files changed since a reject, so it can't be put back: nothing was written. */
+export class StaleRejectError extends Error {
+  constructor() {
+    super('These lines changed since the undo, so it can’t be put back.')
+    this.name = 'StaleRejectError'
+  }
+}
+
+async function reject(
+  repoPath: string,
+  threadId: string,
+  file: ParsedFile,
+  patch: string,
+  target: string,
+  store: Store,
+  onReject: ((rejected: RejectedFiles) => void) | undefined,
+): Promise<void> {
+  // A rename writes both names. Paths are from the repository's top, inside the chat's folder.
+  const root = canonicalCheckoutRoot(repoPath)
+  const paths = [file.value.path, ...(file.value.previousPath ? [file.value.previousPath] : [])]
+  const absolute = paths.map((one) => path.join(root, ...one.split('/')))
+  // A symbolic link is not kept to be put back: its bytes would be read and written through
+  // the link, in a file that may lie outside the checkout. Such an undo can't be put back.
+  const linked = async () =>
+    (await Promise.all(absolute.map((one) => throughLink(root, one)))).some(Boolean)
+  const keep = onReject !== undefined && !(await linked())
+  const before = keep ? await Promise.all(absolute.map(readBytes)) : []
+  await applyUnifiedDiff(repoPath, patch, { reverse: true, keepEndings: true })
+  if (!onReject || !keep || (await linked())) return
+  const after = await Promise.all(absolute.map(readBytes))
+  const files = absolute.map((one, i) => ({ path: one, before: before[i]!, after: after[i]! }))
+  const size = files.reduce(
+    (sum, one) => sum + (one.before?.length ?? 0) + (one.after?.length ?? 0),
+    0,
+  )
+  if (size <= UNDO_BYTES)
+    onReject({ target, previous: store.diffDecision(threadId, target), files })
+}
+
+/** True when `file`, or a folder between `root` and it, is a symbolic link (or it is outside `root`). */
+async function throughLink(root: string, file: string): Promise<boolean> {
+  const relative = path.relative(root, file)
+  if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) return true
+  let at = root
+  for (const part of relative.split(path.sep)) {
+    at = path.join(at, part)
+    try {
+      if ((await lstat(at)).isSymbolicLink()) return true
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      // Nothing more of the path exists: nothing further can be a link.
+      if (code === 'ENOENT' || code === 'ENOTDIR') return false
+      throw error
+    }
+  }
+  return false
+}
+
+/** The nearest folder of `file` that exists resolves inside the checkout's own real folder. */
+async function staysInside(root: string, file: string): Promise<boolean> {
+  let folder = path.dirname(file)
+  for (;;) {
+    try {
+      const real = await realpath(folder)
+      const relative = path.relative(await realpath(root), real)
+      return !relative.startsWith('..') && !path.isAbsolute(relative)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      const up = path.dirname(folder)
+      if (up === folder) return false
+      folder = up
+    }
+  }
+}
+
+async function readBytes(file: string): Promise<Buffer | null> {
+  try {
+    return await readFile(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+/**
+ * Puts back what one reject took out, byte for byte, as long as the lines it wrote (and
+ * the lines around them) still stand exactly as the reject left it; otherwise writes
+ * nothing. Other lines of the same file may have changed since, as another undo or its
+ * putting back does, so undos can be put back in any order. Forgets that reject's decision
+ * (the one before it comes back).
+ */
+export async function restoreRejectedFiles(
+  repoPath: string,
+  threadId: string,
+  rejected: RejectedFiles,
+  store: Store,
+): Promise<SessionDiff> {
+  // Nothing is read or written through a symbolic link: a path (or a folder on its way) that
+  // became one since the undo, or one that would land outside the checkout, is not put back.
+  const root = canonicalCheckoutRoot(repoPath)
+  for (const one of rejected.files)
+    if (await throughLink(root, one.path)) throw new StaleRejectError()
+  const now = await Promise.all(rejected.files.map((one) => readBytes(one.path)))
+  const restored = rejected.files.map((one, i) => putBackBytes(one, now[i]!))
+  if (restored.some((bytes) => bytes === undefined)) throw new StaleRejectError()
+  for (const one of rejected.files)
+    if (!(await staysInside(root, one.path))) throw new StaleRejectError()
+  for (const [i, one] of rejected.files.entries()) {
+    const bytes = restored[i]!
+    if (bytes === null) await rm(one.path, { force: true })
+    else {
+      await mkdir(path.dirname(one.path), { recursive: true })
+      await writeFile(one.path, bytes)
+    }
+  }
+  if (rejected.previous) store.setDiffDecision(threadId, rejected.target, rejected.previous)
+  else store.clearDiffDecision(threadId, rejected.target)
+  return readSessionDiff(repoPath, threadId, store)
+}
+
+/** Unchanged lines on each side of a put-back region that must still match, as in Git's patches. */
+const PUT_BACK_CONTEXT = 3
+
+/**
+ * The bytes that put one file's reject back into `now`: null deletes the file, undefined
+ * means the lines the reject wrote (or the lines around them) changed since, so it can't.
+ */
+export function putBackBytes(file: FileBytes, now: Buffer | null): Buffer | null | undefined {
+  const same = (a: Buffer | null, b: Buffer | null) =>
+    a === null || b === null ? a === b : a.equals(b)
+  if (same(file.after, now)) return file.before
+  // A file the reject made or removed is put back only exactly as it left it.
+  if (file.before === null || file.after === null || now === null) return undefined
+  // Byte-exact text: latin1 maps every byte to one character and back.
+  const lines = (bytes: Buffer) => bytes.toString('latin1').match(/[^\n]*\n|[^\n]+$/g) ?? []
+  const before = lines(file.before)
+  const after = lines(file.after)
+  const current = lines(now)
+
+  // What the reject changed: `after` lines [prefix, after.length - suffix) replaced the
+  // `before` lines [prefix, before.length - suffix).
+  let prefix = 0
+  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix])
+    prefix += 1
+  let suffix = 0
+  while (
+    suffix < before.length - prefix &&
+    suffix < after.length - prefix &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+  )
+    suffix += 1
+  const leading = after.slice(Math.max(0, prefix - PUT_BACK_CONTEXT), prefix)
+  const trailing = after.slice(after.length - suffix, after.length - suffix + PUT_BACK_CONTEXT)
+  const needle = [...leading, ...after.slice(prefix, after.length - suffix), ...trailing]
+  // Less context than asked for means the region touches the file's start or end.
+  const atStart = prefix < PUT_BACK_CONTEXT
+  const atEnd = suffix < PUT_BACK_CONTEXT
+  const expected = prefix - leading.length
+
+  // Where those lines stand now; the nearest to where they stood, as `git apply` picks.
+  let found = -1
+  for (let start = 0; start + needle.length <= current.length; start++) {
+    if (atStart && start !== 0) break
+    if (atEnd && start + needle.length !== current.length) continue
+    if (!needle.every((line, i) => current[start + i] === line)) continue
+    if (found < 0 || Math.abs(start - expected) < Math.abs(found - expected)) found = start
+  }
+  if (found < 0) return undefined
+  const replaced = [
+    ...current.slice(0, found + leading.length),
+    ...before.slice(prefix, before.length - suffix),
+    ...current.slice(found + needle.length - trailing.length),
+  ]
+  return Buffer.from(replaced.join(''), 'latin1')
+}
+
+async function currentDiff(
+  repoPath: string,
+  threadId: string,
+  version: string,
+  store: Store,
+  onlyPath: string,
+): Promise<ParsedDiff> {
+  // The folder's changes as `version` saw them, for one action on `onlyPath`: only that file's
+  // patch is read (a reject needs no other); the whole list is read once, after the write.
+  const diff = await parseDiff(repoPath, threadId, store, onlyPath)
+  if (diff.value.version !== version) throw new StaleDiffSnapshotError()
+  return diff
+}
+
+async function parseDiff(
+  repoPath: string,
+  threadId: string,
+  store?: DecisionReader,
+  onlyPath?: string,
+): Promise<ParsedDiff> {
+  const root = canonicalCheckoutRoot(repoPath)
+  // Git's top-level literal pathspecs use '/' even on Windows.
+  const scope = path.relative(root, realpathSync(repoPath)).split(path.sep).join('/') || '.'
+  // Before the first commit, changes are shown against the empty tree.
+  // Both only read HEAD; one after the other they cost a read a few git runs more.
+  const [snapshotFrom, snapshot] = await Promise.all([snapshotBase(root), takeSnapshot(repoPath)])
+  const base = snapshotFrom.head ?? snapshotFrom.tree
+  repoPath = root
+  const tree = (await git(repoPath, ['rev-parse', `${snapshot.commit}^{tree}`])).trim()
+  const version = digest(`${base}\0${tree}`)
+  const parsed = await parseReviewFiles(
+    repoPath,
+    threadId,
+    store,
+    base,
+    snapshot.commit,
+    scope,
+    onlyPath,
+  )
+  return {
+    value: { threadId, version, files: parsed.map((file) => file.value) },
+    files: parsed,
+  }
+}
+
+/** Parse the immutable trees captured for this refresh, including patches used by reject. */
+export async function parseReviewFiles(
+  repoPath: string,
+  threadId: string,
+  store: DecisionReader | undefined,
+  base: string,
+  commit: string,
+  scope = '.',
+  onlyPath?: string,
+): Promise<ParsedFile[]> {
+  const all = await changedFiles(repoPath, base, commit, scope)
+  const files = onlyPath === undefined ? all : all.filter((file) => file.path === onlyPath)
+  // Only a Review with decisions can reject a file and needs the payload that restores it.
+  // The read-only workspace Review shows a binary change as a label, so Git summarizes it.
+  const binary = store !== undefined
+  const patches =
+    files.length > 1
+      ? await readReviewPatches(git, repoPath, base, commit, scope, binary)
+      : new Map<string, string>()
+  // Bound concurrent Git processes when several paths require the individual reader.
+  const parsed: ParsedFile[] = []
+  const batch = 8
+  for (let offset = 0; offset < files.length; offset += batch) {
+    parsed.push(...(await Promise.all(files.slice(offset, offset + batch).map(parseFile))))
+  }
+
+  async function parseFile(
+    file: Awaited<ReturnType<typeof changedFiles>>[number],
+  ): Promise<ParsedFile> {
+    const patch =
+      patches.get(file.path) ?? (await readFilePatch(git, repoPath, base, commit, file, binary))
+    const hunks = parseHunks(file.path, patch, file.status === 'renamed')
+    const targetId = digest(`file\0${file.path}\0${patch}`)
+    const value: DiffFile = {
+      path: file.path,
+      ...(file.previousPath ? { previousPath: file.previousPath } : {}),
+      status: file.status,
+      binary: isBinaryPatch(patch),
+      hunks: hunks.map((hunk) => hunk.value),
+    }
+    return { value, patch, targetId, hunks }
+  }
+
+  if (store) {
+    const targets = parsed.flatMap((file) => [
+      fileTarget(file.targetId),
+      ...file.hunks.map((hunk) => hunkTarget(hunk.value.id)),
+    ])
+    const decisions = store.diffDecisions(threadId, targets)
+    for (const file of parsed) {
+      const decision = decisions.get(fileTarget(file.targetId))
+      if (decision) file.value.decision = decision
+      for (const hunk of file.value.hunks) {
+        const decision = decisions.get(hunkTarget(hunk.id))
+        if (decision) hunk.decision = decision
+      }
+    }
+  }
+
+  return parsed
+}
+
+/** Only the header can say a file is binary; its own text may quote these markers. */
+function isBinaryPatch(patch: string): boolean {
+  const firstHunk = patch.indexOf('\n@@ ')
+  return (firstHunk < 0 ? patch : patch.slice(0, firstHunk))
+    .split('\n')
+    .some((line) => line === 'GIT binary patch' || line.startsWith('Binary files '))
+}
+
+async function changedFiles(
+  repoPath: string,
+  base: string,
+  commit: string,
+  scope = '.',
+): Promise<
+  Array<{
+    path: string
+    previousPath?: string | undefined
+    status: DiffFile['status']
+  }>
+> {
+  const fields = (
+    await git(repoPath, [
+      'diff',
+      '--name-status',
+      '-z',
+      '--find-renames',
+      base,
+      commit,
+      '--',
+      ...(scope === '.' ? [] : [`:(top,literal)${scope}`]),
+    ])
+  )
+    .split('\0')
+    .filter(Boolean)
+  const files: Array<{
+    path: string
+    previousPath?: string | undefined
+    status: DiffFile['status']
+  }> = []
+
+  for (let index = 0; index < fields.length;) {
+    const code = fields[index++] ?? ''
+    if (code.startsWith('R')) {
+      const previousPath = fields[index++]
+      const path = fields[index++]
+      if (previousPath && path) files.push({ path, previousPath, status: 'renamed' })
+      continue
+    }
+    const path = fields[index++]
+    if (!path) continue
+    const status = code.startsWith('A') ? 'added' : code.startsWith('D') ? 'deleted' : 'modified'
+    files.push({ path, status })
+  }
+  return files
+}
+
+function parseHunks(filePath: string, patch: string, renamed: boolean): ParsedHunk[] {
+  const lines = patch.split('\n')
+  const starts = lines
+    .map((line, index) => (line.startsWith('@@ ') ? index : -1))
+    .filter((index) => index >= 0)
+  const oldHeader = lines.find((line) => line.startsWith('--- '))
+  const newHeader = lines.find((line) => line.startsWith('+++ '))
+  if (!oldHeader || !newHeader) return []
+
+  return starts.map((start, index) => {
+    const end = starts[index + 1] ?? lines.length
+    const rawLines = lines.slice(start, end)
+    while (rawLines.at(-1) === '') rawLines.pop()
+    const raw = `${rawLines.join('\n')}\n`
+    const header = rawLines[0] ?? ''
+    const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(header)
+    if (!match) throw new Error(`could not parse diff hunk: ${header}`)
+
+    let oldLine = Number(match[1])
+    let newLine = Number(match[3])
+    const values: DiffLine[] = []
+    for (const line of rawLines.slice(1)) {
+      if (line === '\\ No newline at end of file') {
+        const previous = values.at(-1)
+        if (previous) previous.noNewlineAtEnd = true
+      } else if (line.startsWith(' ')) {
+        values.push({
+          kind: 'context',
+          oldLine: oldLine++,
+          newLine: newLine++,
+          text: line.slice(1),
+        })
+      } else if (line.startsWith('+')) {
+        values.push({ kind: 'addition', newLine: newLine++, text: line.slice(1) })
+      } else if (line.startsWith('-')) {
+        values.push({ kind: 'deletion', oldLine: oldLine++, text: line.slice(1) })
+      }
+    }
+
+    const body = `${rawLines.slice(1).join('\n')}\n`
+    const id = digest(`hunk\0${filePath}\0${match[1]}\0${body}`)
+    const applyOldHeader = renamed ? `--- ${newHeader.slice(4)}` : oldHeader
+    return {
+      value: {
+        id,
+        header,
+        oldStart: Number(match[1]),
+        oldLines: Number(match[2] ?? 1),
+        newStart: Number(match[3]),
+        newLines: Number(match[4] ?? 1),
+        lines: values,
+      },
+      patch: `${applyOldHeader}\n${newHeader}\n${raw}`,
+    }
+  })
+}
+
+/** Reverse one provider or Git-generated patch without touching unrelated work. */
+export async function reverseUnifiedDiff(repoPath: string, patch: string): Promise<void> {
+  return applyUnifiedDiff(repoPath, patch, { reverse: true })
+}
+
+/** Apply one provider or Git-generated patch, or reverse it, without touching unrelated work. */
+async function applyUnifiedDiff(
+  repoPath: string,
+  patch: string,
+  { reverse, keepEndings = false }: { reverse: boolean; keepEndings?: boolean },
+): Promise<void> {
+  const roots = new Set([gitPath(path.resolve(repoPath)), gitPath(await realpath(repoPath))])
+  let insideContent = false
+  let binary = false
+  let missingMode = false
+  // Lines the current hunk's header still counts.
+  let oldLeft = 0
+  let newLeft = 0
+  const lines = patch.split('\n')
+  // How many file paths the patch names, and how many of them were absolute
+  // paths inside the project folder.
+  const named = { paths: 0, inProject: 0 }
+  const relative = lines
+    .flatMap((line, index) => {
+      if (line.startsWith('diff --git ')) {
+        insideContent = false
+        binary = false
+        missingMode = true
+        oldLeft = newLeft = 0
+        return relativePatchPath(line, roots, named)
+      }
+      // Older imported Codex turns joined files with a blank line, which
+      // `--recount` would read as one more context line of the previous hunk.
+      // A blank line the hunk still counts is an empty context line, and a
+      // binary patch needs its blank line.
+      if (
+        line === '' &&
+        !binary &&
+        oldLeft <= 0 &&
+        newLeft <= 0 &&
+        lines[index + 1]?.startsWith('diff --git ')
+      )
+        return []
+      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line)
+      if (hunk) {
+        insideContent = true
+        oldLeft = Number(hunk[1] ?? 1)
+        newLeft = Number(hunk[2] ?? 1)
+      } else if (insideContent && !binary) {
+        if (line === '' || line.startsWith(' ')) {
+          oldLeft -= 1
+          newLeft -= 1
+        } else if (line.startsWith('-')) oldLeft -= 1
+        else if (line.startsWith('+')) newLeft -= 1
+      }
+      if (line === 'GIT binary patch') insideContent = binary = true
+      if (insideContent) return line
+      if (line.startsWith('new file mode ') || line.startsWith('deleted file mode '))
+        missingMode = false
+      // Older imported Codex turns also left out a created or deleted file's
+      // mode line, so Git read `/dev/null` as a path and moved the file there.
+      if (missingMode && (line === '--- /dev/null' || line === '+++ /dev/null')) {
+        missingMode = false
+        return [line.startsWith('-') ? 'new file mode 100644' : 'deleted file mode 100644', line]
+      }
+      if (
+        line.startsWith('--- ') ||
+        line.startsWith('+++ ') ||
+        line.startsWith('rename from ') ||
+        line.startsWith('rename to ') ||
+        line.startsWith('copy from ') ||
+        line.startsWith('copy to ') ||
+        line.startsWith('Binary files ')
+      ) {
+        return relativePatchPath(line, roots, named)
+      }
+      return line
+    })
+    .join('\n')
+
+  // Git's own line-ending settings first turn the file into the repository's form and then write
+  // it out in the checkout's: with Git for Windows' default (core.autocrlf true) every line of
+  // a file an agent wrote with LF came back as CRLF. Tried first without that conversion, so
+  // what was not undone stays byte for byte; a checkout that needs it (CRLF on disk, LF in the
+  // repository) does not apply that way and is tried again as Git would by default.
+  let config: string[] = []
+  const apply = (extra: readonly string[]) => {
+    const child = spawnCli(
+      'git',
+      [
+        ...config,
+        'apply',
+        ...(reverse ? ['--reverse'] : []),
+        '--binary',
+        '--recount',
+        '--whitespace=nowarn',
+        ...extra,
+        '-',
+      ],
+      // Untranslated, so the checks below can read Git's verbose lines.
+      { cwd: repoPath, env: gitEnvironment({ LC_ALL: 'C' }) },
+    )
+    const captured = captureCli(child, 30_000)
+    child.stdin.on('error', () => undefined)
+    child.stdin.end(relative)
+    return captured
+  }
+  // Git's own reason stays out of the message the user sees, but goes along as the
+  // cause, so a log or a failed test says which file and line did not apply.
+  const failure = (result: { code: number | null; stderr: string }) =>
+    new Error('Could not apply diff decision. Check the working tree and retry.', {
+      cause: new Error(result.stderr.trim() || `git apply exited with ${result.code}`),
+    })
+
+  // In a subfolder, Git reads a Git patch's paths from the repository root and
+  // skips, without failing, every file outside the folder. Checkpoint diffs and
+  // imported Codex turns name files from the project folder instead, so check
+  // which reading applies before changing anything.
+  const scope = gitPath(path.relative(canonicalCheckoutRoot(repoPath), realpathSync(repoPath)))
+  let extra: string[] = []
+  // Absolute paths in the project folder say which reading is meant; relative ones
+  // can match files from either, so they are checked first.
+  if (scope !== '' && named.paths > 0 && named.inProject === named.paths)
+    extra = [`--directory=${scope}`]
+  else if (scope !== '') {
+    const applies = (result: { code: number | null; stderr: string }) =>
+      result.code === 0 && !/^Skipped patch /m.test(result.stderr)
+    const fromRoot = await apply(['--check', '--verbose'])
+    if (!applies(fromRoot)) {
+      const fromFolder = [`--directory=${scope}`]
+      if (applies(await apply(['--check', '--verbose', ...fromFolder]))) extra = fromFolder
+      // A patch that also edited files outside the folder still reverses the
+      // ones inside it, as before.
+      else if (fromRoot.code !== 0 || !/^Checking patch /m.test(fromRoot.stderr))
+        throw failure(fromRoot)
+    }
+  }
+  if (keepEndings) {
+    config = ['-c', 'core.autocrlf=false']
+    const kept = await apply(extra)
+    config = []
+    if (kept.code === 0) return
+  }
+  const result = await apply(extra)
+  if (result.code !== 0) throw failure(result)
+}
+
+function gitPath(value: string): string {
+  const normalized = value.replaceAll('\\', '/')
+  return normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized
+}
+
+function relativePatchPath(
+  line: string,
+  roots: ReadonlySet<string>,
+  named: { paths: number; inProject: number },
+): string {
+  const relative = (value: string): string => {
+    if (/^"?(?:[ab]\/)?\/dev\/null"?$/.test(value)) return value
+    named.paths += 1
+    const quoted = value.startsWith('"')
+    const start = quoted ? '"' : ''
+    for (const root of roots) {
+      if (root === '/' || /^[A-Za-z]:$/.test(root)) continue
+      const spellings = quoted
+        ? [quoteGitPathContent(root), quoteGitPathContent(root, false)]
+        : [root]
+      for (const spelling of spellings) {
+        for (const prefix of ['a/', 'b/', '']) {
+          const absolute = `${start}${prefix}${spelling}/`
+          if (value.startsWith(absolute)) {
+            named.inProject += 1
+            return `${start}${prefix}${value.slice(absolute.length)}`
+          }
+        }
+      }
+    }
+    return value
+  }
+  const diff = /^diff --git ("(?:\\.|[^"\\])*"|a\/.*?) ("(?:\\.|[^"\\])*"|b\/.*)$/.exec(line)
+  if (diff) return `diff --git ${relative(diff[1]!)} ${relative(diff[2]!)}`
+  const binary = /^Binary files (.+) and (.+) differ$/.exec(line)
+  if (binary) return `Binary files ${relative(binary[1]!)} and ${relative(binary[2]!)} differ`
+  const header = /^(--- |\+\+\+ |rename from |rename to |copy from |copy to )(.*)$/.exec(line)
+  if (header) return `${header[1]}${relative(header[2]!)}`
+  return line
+}
+
+function quoteGitPathContent(value: string, quoteUnicode = true): string {
+  const codes = new Map([
+    ['\\', '\\\\'],
+    ['"', '\\"'],
+    ['\t', '\\t'],
+    ['\n', '\\n'],
+    ['\r', '\\r'],
+    ['\b', '\\b'],
+    ['\f', '\\f'],
+    ['\v', '\\v'],
+  ])
+  const escaped = value.replace(/[\\"\t\n\r\b\f\v]/g, (character) => codes.get(character)!)
+  if (!quoteUnicode) return escaped
+  return escaped.replace(/[^\x20-\x7e]/gu, (character) =>
+    [...Buffer.from(character)].map((byte) => `\\${byte.toString(8).padStart(3, '0')}`).join(''),
+  )
+}
+
+async function git(cwd: string, args: string[]): Promise<string> {
+  try {
+    // Sessions that touch a lot of code produce diffs well past Node's 1 MiB
+    // default, and ENOBUFS would break review for exactly those sessions.
+    const { stdout } = await run('git', args, {
+      cwd,
+      env: gitEnvironment(),
+      windowsHide: true,
+      timeout: 20_000,
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    return stdout
+  } catch (error) {
+    const parsed = z.object({ stderr: z.string().optional() }).safeParse(error)
+    const stderr = parsed.success ? parsed.data.stderr : undefined
+    throw new Error(stderr?.trim() || (error instanceof Error ? error.message : String(error)))
+  }
+}
+
+function digest(value: string): string {
+  return createHash('sha256').update(value).digest('base64url').slice(0, 22)
+}
+
+function hunkTarget(id: string): string {
+  return `hunk:${id}`
+}
+
+function fileTarget(id: string): string {
+  return `file:${id}`
+}
