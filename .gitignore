@@ -61,3 +61,5 @@ scratch/
 .unlazy/
 /apps/desktop/performance-results/
 /apps/desktop/preview-results/
+target/
+node_modules/
