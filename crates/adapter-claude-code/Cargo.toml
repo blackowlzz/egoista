@@ -1,0 +1,36 @@
+[package]
+name = "egoista-adapter-claude-code"
+description = "Claude Code engine: drives the installed `claude` CLI over its stream-json control protocol."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+egoista-contracts = { path = "../contracts" }
+egoista-adapter-api = { path = "../adapter-api" }
+egoista-proc = { path = "../proc" }
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+tokio.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+async-trait = "0.1"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+chrono = { version = "0.4", features = ["serde"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "alloc"] }
+base64 = "0.22"
+tokio-util = "0.7"
+uuid = { version = "1", features = ["v4"] }
+dirs = "6"
+sha2 = "0.10"
+walkdir = "2"
+url = "2"
+percent-encoding = "2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

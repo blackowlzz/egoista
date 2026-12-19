@@ -57,6 +57,7 @@ pub struct TurnOptions {
 /// Everything a live session reports besides plain domain events. The TS `on(...)` listeners
 /// become one channel so the orchestrator owns a single `select!` loop per session.
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // DomainEvent dominates; boxing it would cost an allocation per delta
 pub enum SessionEvent {
     Domain(c::DomainEvent),
     Log(String),
