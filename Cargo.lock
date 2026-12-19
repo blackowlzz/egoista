@@ -986,6 +986,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "egoista-host",
+ "egoista-proc",
  "serde",
  "serde_json",
  "tauri",

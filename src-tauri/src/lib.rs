@@ -46,6 +46,7 @@ pub fn run() {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let link = app.state::<host_link::HostLink>();
                 tauri::async_runtime::block_on(link.shutdown());
+                egoista_proc::stop_unfinished_trees();
             }
         });
 }
