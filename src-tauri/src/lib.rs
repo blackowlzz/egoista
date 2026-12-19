@@ -2,6 +2,7 @@
 //! The renderer is the unchanged React interface; `bridge.js` recreates `window.yolren`.
 mod commands;
 mod host_link;
+mod server_supervisor;
 
 use tauri::{Emitter, Manager, WindowEvent};
 
@@ -11,6 +12,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .manage(host_link::HostLink::default())
+        .manage(server_supervisor::ServerSupervisor::default())
         .invoke_handler(tauri::generate_handler![
             commands::open_folder,
             commands::trash,
@@ -33,6 +35,10 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                handle.state::<server_supervisor::ServerSupervisor>().start(&handle).await;
+            });
             // Created here, not from config alone, so the bridge runs before the page's own scripts.
             let cfg = app.config().app.windows[0].clone();
             tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
@@ -46,6 +52,7 @@ pub fn run() {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let link = app.state::<host_link::HostLink>();
                 tauri::async_runtime::block_on(link.shutdown());
+                tauri::async_runtime::block_on(app.state::<server_supervisor::ServerSupervisor>().stop());
                 egoista_proc::stop_unfinished_trees();
             }
         });
