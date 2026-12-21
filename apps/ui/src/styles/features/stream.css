@@ -35,22 +35,44 @@
   overflow-wrap: break-word;
 }
 
-/* Streamed text: each new word fades in and rises a few pixels (chat/Markdown.tsx). A word is an
-   inline-block so it can be moved; one already there is not drawn again, so it never replays. */
-@keyframes yl-word-in {
+/* Streamed text (chat/Markdown.tsx): each new word comes out of a glow and takes shape.
+   - glow: its ink starts transparent and the word is only its text-shadow, a soft blurred form
+     of the letters (cool blue, a touch of violet); the ink comes back as the glow draws in;
+   - motion blur: the shadows sit to the left of the word, as the trail of a word moving right,
+     and close up into it as it slides into place and rises a little.
+   The word is an inline-block so it can move. Only the start is written: the end of each
+   animation is the word as it is, and `backwards` leaves nothing behind once it has run (no
+   layer or filter is kept per word). Sizes are in em, so they follow the text. */
+@keyframes yl-stream-word {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    color: transparent;
+    transform: translate(-0.4em, 0.16em);
+    text-shadow:
+      -0.6em 0 0.45em rgb(110 160 255 / 0.65),
+      -0.28em 0 0.25em rgb(135 180 255 / 0.9),
+      0 0 0.85em rgb(180 140 255 / 1);
   }
-  to {
+  14% {
     opacity: 1;
-    transform: translateY(0);
+  }
+  38% {
+    color: color-mix(in srgb, currentColor 45%, transparent);
+    transform: translate(-0.12em, 0.05em);
+    text-shadow:
+      -0.24em 0 0.28em rgb(120 170 255 / 0.55),
+      0 0 0.65em rgb(175 150 255 / 0.85);
+  }
+  72% {
+    color: color-mix(in srgb, currentColor 88%, transparent);
+    transform: translate(0, 0);
+    text-shadow: 0 0 0.5em rgb(150 180 255 / 0.5);
   }
 }
 
 .yl-w {
   display: inline-block;
-  animation: yl-word-in 160ms ease-out both;
+  animation: yl-stream-word 620ms cubic-bezier(0.22, 0.7, 0.2, 1) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

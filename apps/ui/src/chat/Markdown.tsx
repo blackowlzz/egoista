@@ -13,7 +13,7 @@
  * in code, a link or the text, opens in the panel's Files once the reply has settled
  * (features/links). It never takes the window anywhere. Styles: chat.css.
  */
-import { createContext, memo, useContext, useEffect, type ReactNode } from 'react'
+import { createContext, memo, useContext, useEffect, useRef, type ReactNode } from 'react'
 import {
   FileLink,
   FilesRoot,
@@ -178,26 +178,38 @@ const INLINE = new RegExp(
 )
 
 /** `root`: the chat's folder, once the text has settled: files it names become links. */
-/** Whether the Markdown being drawn is still arriving: its words then come in one by one
-    (`.yl-w`, styles/features/stream.css). Set by `BlockView` for the `inline` calls it makes. */
-const WordFade = createContext(false)
-let fadeWords = false
+/** What a Markdown that is still arriving shares among its words (`.yl-w`, styles/features/
+    stream.css): the start delay each word got, so a word keeps it across renders, and how many
+    new words this render has given one. Null once the Markdown is finished: plain text then. */
+type Stagger = { delays: Map<string, number>; fresh: number }
+const WordFade = createContext<Stagger | null>(null)
+/** Set by `BlockView` for the `inline` calls it makes (they run inside its render). */
+let fadeWords: Stagger | null = null
 
-/** A run of plain text with each word in its own element, keyed by its place: words already
-    there keep their element (and their finished animation), a new word is a new element and
-    fades in. */
-function fadingWords(piece: string, key: string): ReactNode[] {
-  return piece
-    .split(/(\s+)/)
-    .map((part, i) =>
-      part === '' || /^\s+$/.test(part) ? (
-        part
-      ) : (
-        <span key={`${key}.${i}`} className="yl-w">
-          {part}
-        </span>
-      ),
+/** Words that arrive together start one after another this far apart, up to the cap, so a
+    burst reads as a run of words rather than all at once. */
+const STAGGER_MS = 28
+const STAGGER_MAX_MS = 224
+
+/** A run of plain text with each word in its own element, keyed by its place: a word already
+    there keeps its element (and its finished animation), a new word is a new element and
+    animates in. */
+function fadingWords(piece: string, key: string, stagger: Stagger): ReactNode[] {
+  return piece.split(/(\s+)/).map((part, i) => {
+    if (part === '' || /^\s+$/.test(part)) return part
+    const at = `${key}.${i}`
+    let delay = stagger.delays.get(at)
+    if (delay === undefined) {
+      delay = Math.min(stagger.fresh * STAGGER_MS, STAGGER_MAX_MS)
+      stagger.fresh += 1
+      stagger.delays.set(at, delay)
+    }
+    return (
+      <span key={at} className="yl-w" style={delay ? { animationDelay: `${delay}ms` } : undefined}>
+        {part}
+      </span>
     )
+  })
 }
 
 function inline(text: string, key = '', root: string | null = null): ReactNode[] {
@@ -205,7 +217,7 @@ function inline(text: string, key = '', root: string | null = null): ReactNode[]
   let last = 0
   const words = (piece: string, at: number) =>
     fadeWords
-      ? out.push(...fadingWords(piece, `${key}${at}`))
+      ? out.push(...fadingWords(piece, `${key}${at}`, fadeWords))
       : root
         ? out.push(...proseFiles(piece, root, `${key}${at}`))
         : out.push(piece)
@@ -398,11 +410,13 @@ function chunks(text: string): string[] {
     still streaming, so the files it names aren't looked at yet. */
 export function Markdown({ text, chat, live }: { text: string; chat?: string; live?: boolean }) {
   const folder = useContext(FilesRoot)
+  const stagger = useRef<Stagger>({ delays: new Map(), fresh: 0 })
+  stagger.current.fresh = 0
   useSettledReply(!!live, folder)
   return (
     <PictureChat value={chat}>
       <FilesRoot value={live ? null : folder}>
-        <WordFade.Provider value={!!live}>
+        <WordFade.Provider value={live ? stagger.current : null}>
           <div className="yl-md">
             {chunks(text).map((source, i) => (
               <Chunk key={i} source={source} />
