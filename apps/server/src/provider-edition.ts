@@ -27,9 +27,9 @@ export function takeEdition(env: NodeJS.ProcessEnv): void {
     offered = undefined
     return
   }
-  // `claude`: the Rust/Tauri port, where Claude Code is the only provider that is kept.
-  if (edition === 'claude') {
-    offered = new Set<ProviderId>(['claude-code'])
+  // `egoista`: the Rust/Tauri port keeps Claude Code and OpenCode. (`claude` is the old name.)
+  if (edition === 'egoista' || edition === 'claude') {
+    offered = new Set<ProviderId>(['claude-code', 'opencode'])
     return
   }
   if (edition !== 'release') throw new Error(`Unknown HARNESS_EDITION "${edition}".`)

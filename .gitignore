@@ -63,3 +63,6 @@ scratch/
 /apps/desktop/preview-results/
 target/
 node_modules/
+
+# Staged by tools/scripts/stage-sidecar.mjs for installers
+src-tauri/resources/

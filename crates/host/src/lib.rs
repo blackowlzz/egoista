@@ -38,7 +38,7 @@ use serde_json::Value;
 pub use host::{Host, HostConfig, Session};
 
 /// The product name terminals announce as `TERM_PROGRAM` (`@harness/contracts/product`).
-pub const PRODUCT_NAME: &str = "Syntax";
+pub const PRODUCT_NAME: &str = "Egoista";
 
 /// How a request failed.
 #[derive(Debug, thiserror::Error)]

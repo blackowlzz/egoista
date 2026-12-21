@@ -1,9 +1,9 @@
 {
   "plugin": {
     "name": "tastecode",
-    "description": "Agent Skills that ship with Syntax.",
+    "description": "Agent Skills that ship with Egoista.",
     "author": {
-      "name": "Syntax"
+      "name": "Egoista"
     }
   },
   "skills": [
@@ -49,7 +49,7 @@
       "files": 1784,
       "bytes": 24171880,
       "omit": {
-        "about": "Never bundled and never fetched: the photo library, the sample photographs of the demos and hero templates, the demo icon sets, the objects kit's sample posters and sample product specs, the sample film and poster of the video part's demo, the sample pictures of the toolbox demo pages, the photographs, stills, fonts and credits pages of the finished example pages (exemplars), the sample photographs of the move demos, the Three.js pieces' sample posters and stills, and their credits files. Syntax gives no default images (Leon, 2026-11-05).",
+        "about": "Never bundled and never fetched: the photo library, the sample photographs of the demos and hero templates, the demo icon sets, the objects kit's sample posters and sample product specs, the sample film and poster of the video part's demo, the sample pictures of the toolbox demo pages, the photographs, stills, fonts and credits pages of the finished example pages (exemplars), the sample photographs of the move demos, the Three.js pieces' sample posters and stills, and their credits files. Egoista gives no default images (Leon, 2026-11-05).",
         "paths": [
           "assets/photos/",
           "assets/layout/img/",
@@ -76,7 +76,7 @@
         ]
       },
       "patch": {
-        "about": "Syntax copies in patches/design-taste-frontend/ that point the skill at the user's own pictures; each value is the sha256 of the upstream file the copy was written against.",
+        "about": "Egoista copies in patches/design-taste-frontend/ that point the skill at the user's own pictures; each value is the sha256 of the upstream file the copy was written against.",
         "files": {
           "SKILL.md": "227d4e7ceadf80dfe491dc864ad9576ff19cbb5a3db1fc52962b9cf815c54c1b",
           "references/kit.md": "194a6b290493d9582097b76620f6af4c3b343a7b1d21fc3d643b0cf447031a7e",

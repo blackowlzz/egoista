@@ -919,7 +919,7 @@ export function Composer({
         </p>
       ) : null}
       <DraftBack chat={chat?.id ?? null} field={field} attach={attach} />
-      <div className="yl-chat__card">
+      <div className="yl-chat__card" data-working={working || undefined}>
         <span className="yl-chat__paper" aria-hidden />
         <div className="yl-chat__input">
           <div

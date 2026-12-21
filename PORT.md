@@ -19,7 +19,7 @@ protocol, so the Node server and the Rust server can be diffed against each othe
 | `src-tauri` | `apps/desktop` Electron main: window + `window.yolren` bridge + host channel done; menu, tray, updater, supervisor, side-chat window todo | phase 3 (started) |
 | `design-agent` | `packages/design-agent` | phase 4 |
 
-Not ported (decision: only Claude Code is needed): adapters codex, grok, acp, cursor, opencode, antigravity, pi; `apps/mobile` (separate Expo app), Electron-only code (replaced by Tauri APIs).
+Not ported: adapters codex, grok, acp, cursor, antigravity, pi. OpenCode is back: the Node sidecar keeps `adapter-opencode` and offers it with Claude Code (`HARNESS_EDITION=egoista`); no Rust port of it yet. Also not ported: `apps/mobile` (separate Expo app), Electron-only code (replaced by Tauri APIs).
 
 ## Rules for every crate
 

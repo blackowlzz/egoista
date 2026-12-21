@@ -1,6 +1,6 @@
 {
   "name": "@harness/desktop",
-  "productName": "Syntax",
+  "productName": "Egoista",
   "description": "A local desktop workspace for coding agents.",
   "author": "Tasteskill Team",
   "copyright": "made by @blueemi99 and @lexnlin on X :)",
@@ -189,7 +189,7 @@
       ],
       "hardenedRuntime": true,
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Syntax uses your microphone to record dictation that you choose to send to OpenAI for transcription.",
+        "NSMicrophoneUsageDescription": "Egoista uses your microphone to record dictation that you choose to send to OpenAI for transcription.",
         "NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac": true
       },
       "entitlements": "entitlements.mac.plist",

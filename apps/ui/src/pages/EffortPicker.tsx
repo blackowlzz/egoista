@@ -3,12 +3,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
 } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import '../styles/effort.css'
 import { bezier, reducedMotion } from './motion'
+import { EffortSparks } from './EffortSparks'
 import { ChevronIcon } from './NavIcons'
 import { SwapText } from './SwapText'
 
@@ -26,7 +28,7 @@ const TAB_EDGE = 24
 const FOOT_EDGE = 8.5
 const LABEL_TRIM = 5
 const CLIP_H = 26
-const LINGER = 700
+const RISE_AFTER = 260
 const GLIDE_CURVE = [0.3, 0, 0, 1] as const
 const GLIDE = { duration: 520, easing: `cubic-bezier(${GLIDE_CURVE.join(', ')})` }
 const glide = bezier(...GLIDE_CURVE)
@@ -377,24 +379,15 @@ function EffortPopup(
     frame.current = requestAnimationFrame(tick)
   }
 
-  const lower = () => {
-    window.clearTimeout(linger.current)
-    const up = springs.current.up
-    up.stiffness = 560
-    up.damping = 46
-    up.target = 0
-    setShown(false)
-    kick()
-  }
-
-  const raise = (hold: boolean) => {
+  // The tab with the level's name rises when the slider has opened and stays up until it
+  // closes: with only a pill and a white thumb it was not clear what was chosen.
+  const raise = () => {
     window.clearTimeout(linger.current)
     const up = springs.current.up
     up.stiffness = 2200
     up.damping = 80
     up.target = 1
     setShown(true)
-    if (!hold) linger.current = window.setTimeout(lower, LINGER)
     kick()
   }
 
@@ -470,6 +463,12 @@ function EffortPopup(
   }, [place])
 
   useEffect(() => {
+    if (!place) return
+    linger.current = window.setTimeout(raise, reducedMotion() ? 0 : RISE_AFTER)
+    return () => window.clearTimeout(linger.current)
+  }, [place])
+
+  useEffect(() => {
     const s = springs.current
     s.tw.target = widths.current[value] ?? 0
     if (!held.current) s.x.target = stopAt(value)
@@ -532,7 +531,7 @@ function EffortPopup(
     s.w.target = THUMB_HELD
     s.x.target = fromPointer(e.clientX)
     choose(nearest(s.x.target))
-    raise(true)
+    raise()
   }
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -556,8 +555,7 @@ function EffortPopup(
     s.x.target = stopAt(i)
     s.w.target = THUMB
     choose(i)
-    if (far) raise(false)
-    else lower()
+    if (far) raise()
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -578,7 +576,7 @@ function EffortPopup(
     const next = clamp(keys[e.key]!, 0, last)
     choose(next)
     springs.current.x.target = stopAt(next)
-    raise(false)
+    raise()
   }
 
   const ticks = (on?: number) =>
@@ -611,7 +609,7 @@ function EffortPopup(
       </span>
       <div
         className="nd-effort__slider"
-        style={{ width: W }}
+        style={{ width: W, '--eg-t': last > 0 ? value / last : 0 } as CSSProperties}
         data-dragging={dragging || undefined}
         data-tab={shown || undefined}
       >
@@ -645,6 +643,7 @@ function EffortPopup(
           {ticks(value)}
           <span ref={fill} className="nd-effort__fill" aria-hidden>
             {ticks()}
+            <EffortSparks width={W} height={H} level={last > 0 ? value / last : 0} />
           </span>
           <span ref={thumb} className="nd-effort__thumb" aria-hidden>
             <span ref={thumbTicks} className="nd-effort__thumb-ticks" style={{ width: W }}>

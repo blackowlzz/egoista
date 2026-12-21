@@ -1,8 +1,10 @@
 //! Bridge: runs the original Node server (`apps/server`) as a sidecar until the Rust server
 //! replaces it. Port of the useful part of `apps/desktop/src/server-supervisor.ts`.
 //!
-//! Node resolution: `EGOISTA_NODE`, else `node` on PATH (the server needs Node >= 22.18).
-//! Entry: `EGOISTA_SERVER_MAIN`, else `<repo>/apps/server/dist/main.js`.
+//! An installed build ships its own Node and the server next to the executable (`resources/`,
+//! staged by `tools/scripts/stage-sidecar.mjs`); that pair is used first. Otherwise (a dev build):
+//! Node is `EGOISTA_NODE`, else `node` on PATH (the server needs Node >= 22.18), and the entry is
+//! `EGOISTA_SERVER_MAIN`, else `<repo>/apps/server/dist/main.js`.
 //! Data lives in the app's own data folder, never in the original app's folder.
 use egoista_proc::{ChildControl, OwnedSpawnOptions, spawn_owned};
 use std::{path::PathBuf, process::Stdio};
@@ -14,6 +16,23 @@ pub const PORT: u16 = 4311;
 #[derive(Default)]
 pub struct ServerSupervisor {
     child: Mutex<Option<ChildControl>>,
+}
+
+/// A path the way Node wants it: Tauri can hand out Windows paths with the `\\?\` prefix, which
+/// Node's module loader does not always take.
+fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
+/// The Node and server main that ship inside an installed build, when both are there.
+fn bundled(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
+    let root = plain(app.path().resource_dir().ok()?).join("resources");
+    let node = root.join(if cfg!(windows) { "node.exe" } else { "node" });
+    let main = root.join("server").join("dist").join("main.js");
+    (node.exists() && main.exists()).then_some((node, main))
 }
 
 fn entry() -> PathBuf {
@@ -53,22 +72,28 @@ impl ServerSupervisor {
             tracing::info!("server already listening on {PORT}; not starting one");
             return;
         }
-        let main = entry();
-        if !main.exists() {
-            tracing::error!("server entry missing: {} (run `pnpm --filter @harness/server... build`)", main.display());
-            return;
-        }
-        let data = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("egoista"));
-        let Some(node) = find_node() else {
-            tracing::error!("no Node >= 22.18 found (set EGOISTA_NODE to its path)");
-            return;
+        let (node, main) = match bundled(app) {
+            Some(pair) => pair,
+            None => {
+                let main = entry();
+                if !main.exists() {
+                    tracing::error!("server entry missing: {} (run `pnpm --filter @harness/server... build`)", main.display());
+                    return;
+                }
+                let Some(node) = find_node() else {
+                    tracing::error!("no Node >= 22.18 found (set EGOISTA_NODE to its path)");
+                    return;
+                };
+                (node, main)
+            }
         };
+        let data = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("egoista"));
         tracing::info!("server: using {}", node.display());
         let mut cmd = Command::new(node);
         cmd.arg(&main)
             .env("HARNESS_DATA_DIR", &data)
             .env("HARNESS_PORT", PORT.to_string())
-            .env("HARNESS_EDITION", "claude")
+            .env("HARNESS_EDITION", "egoista")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

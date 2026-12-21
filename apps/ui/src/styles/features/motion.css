@@ -1,0 +1,357 @@
+/* Egoista's own motion layer, loaded after the designer's stylesheets (main.tsx) so nothing of
+   his has to change. Motion only (no glass, no new surfaces), after the reference video:
+   - menus open with a soft scale;
+   - the rows of a menu come in one after another, each sharpening out of a blur;
+   - the composer has a slow gradient edge while it has focus;
+   - the effort slider's fill sends out sparks, more of them the higher the level.
+   Only opacity, translate, scale and filter are animated, and every animation uses `backwards`,
+   so nothing is left on an element once it has run. */
+
+/* Menus ------------------------------------------------------------------------------------ */
+.yl-dd {
+  animation: eg-dd-in 240ms cubic-bezier(0.2, 0.9, 0.25, 1.04) backwards;
+  transform-origin: 18% 0;
+}
+
+.yl-dd[data-side='above']:not([data-closing]) {
+  animation-name: eg-dd-in-above;
+  transform-origin: 18% 100%;
+}
+
+.yl-dd[data-closing] {
+  animation: eg-dd-out 110ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes eg-dd-in {
+  from {
+    opacity: 0;
+    scale: 0.965;
+    translate: 0 -6px;
+  }
+}
+
+@keyframes eg-dd-in-above {
+  from {
+    opacity: 0;
+    scale: 0.965;
+    translate: 0 6px;
+  }
+}
+
+@keyframes eg-dd-out {
+  to {
+    opacity: 0;
+    scale: 0.975;
+  }
+}
+
+/* Rows that arrive one by one ------------------------------------------------------------ */
+.yl-dd .yl-dd__item,
+.yl-dd .yl-dd__heading {
+  animation: eg-row-in 360ms var(--nd-glide) backwards;
+  animation-delay: calc(var(--eg-i, 0) * 24ms + 50ms);
+}
+
+.yl-dd :nth-child(2) { --eg-i: 1; }
+.yl-dd :nth-child(3) { --eg-i: 2; }
+.yl-dd :nth-child(4) { --eg-i: 3; }
+.yl-dd :nth-child(5) { --eg-i: 4; }
+.yl-dd :nth-child(6) { --eg-i: 5; }
+.yl-dd :nth-child(7) { --eg-i: 6; }
+.yl-dd :nth-child(8) { --eg-i: 7; }
+.yl-dd :nth-child(9) { --eg-i: 8; }
+.yl-dd :nth-child(10) { --eg-i: 9; }
+.yl-dd :nth-child(11) { --eg-i: 10; }
+.yl-dd :nth-child(n + 12) { --eg-i: 11; }
+
+@keyframes eg-row-in {
+  from {
+    opacity: 0;
+    translate: -6px 0;
+    filter: blur(6px);
+  }
+  55% {
+    filter: blur(1.5px);
+  }
+}
+
+/* The composer's edge ------------------------------------------------------------------- */
+@property --eg-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.yl-chat__card {
+  position: relative;
+}
+
+.yl-chat__card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 2;
+  padding: 1.5px;
+  border-radius: inherit;
+  corner-shape: inherit;
+  background: conic-gradient(
+    from var(--eg-angle),
+    rgb(255 154 92 / 0%),
+    rgb(255 93 143 / 85%) 18%,
+    rgb(193 75 255 / 70%) 34%,
+    rgb(255 154 92 / 0%) 52%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms ease;
+}
+
+.yl-chat__card:focus-within::after {
+  opacity: 0.9;
+  animation: eg-edge 6s linear infinite;
+}
+
+@keyframes eg-edge {
+  to {
+    --eg-angle: 360deg;
+  }
+}
+
+/* The effort slider (pages/EffortPicker.tsx, EffortSparks.tsx) ------------------------------- */
+@property --eg-t {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+/* --eg-t is the level, 0..1, and eases between levels: the fill goes from cool to hot as the
+   effort rises, so the choice reads from colour as well as from the label above. */
+.nd-effort__slider {
+  transition: --eg-t 520ms cubic-bezier(0.3, 0, 0, 1);
+}
+
+.nd-effort .nd-effort__fill {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklab, #4f7dff, #ff8a4c calc(var(--eg-t) * 100%)),
+    color-mix(in oklab, #8f5bff, #ff4f93 calc(var(--eg-t) * 100%))
+  );
+}
+
+/* A band of light that keeps crossing the fill. */
+.nd-effort__fill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 60%;
+  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 28%) 50%, transparent);
+  translate: -120% 0;
+  animation: eg-sheen 2.8s ease-in-out infinite;
+}
+
+@keyframes eg-sheen {
+  60%,
+  100% {
+    translate: 260% 0;
+  }
+}
+
+/* The thumb glows in the colour of the level. */
+.nd-effort .nd-effort__thumb {
+  filter: drop-shadow(
+    0 0 calc(3px + var(--eg-t) * 8px)
+      color-mix(in oklab, color-mix(in oklab, #4f7dff, #ff4f93 calc(var(--eg-t) * 100%)) 75%, transparent)
+  );
+}
+
+.nd-effort__sparks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+/* The composer while the agent works: its edge keeps running, faster, until it stops. ---- */
+.yl-chat__card[data-working]::after {
+  opacity: 1;
+  animation: eg-edge 2.4s linear infinite;
+}
+
+/* Send: the arrow leans in on hover, the button gives under a press, and a ready button sends
+   a slow ring out. Stop pulses faster: something is running. */
+.yl-chat__send svg {
+  transition: translate 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.yl-chat__send:hover:not(:disabled) svg {
+  translate: 0 -2px;
+}
+
+.yl-chat__send {
+  transition: scale 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.yl-chat__send:active:not(:disabled) {
+  scale: 0.88;
+}
+
+.yl-chat__send:not(:disabled):not([data-stop]) {
+  animation: eg-ready 3.2s ease-out infinite;
+}
+
+.yl-chat__send[data-stop] {
+  animation: eg-ready 1.5s ease-out infinite;
+}
+
+@keyframes eg-ready {
+  0% {
+    box-shadow: 0 0 0 0 rgb(255 93 143 / 42%);
+  }
+  60%,
+  100% {
+    box-shadow: 0 0 0 9px rgb(255 93 143 / 0%);
+  }
+}
+
+/* Anything you press gives a little, then springs back past its size. ------------------- */
+.yl-chat__chip,
+.nd-top__icon,
+.nd-nav__item,
+.yl-hov,
+.yl-ptab__main {
+  transition: scale 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.yl-chat__chip:active,
+.nd-top__icon:active,
+.nd-nav__item:active,
+.yl-hov:active,
+.yl-ptab__main:active {
+  scale: 0.95;
+  transition-duration: 90ms;
+}
+
+/* Sidebar: icons hop on hover, rows slide in when a list opens and lean towards the pointer. */
+.nd-nav__item .nd-icon,
+.nd-nav__item svg {
+  transition: scale 260ms cubic-bezier(0.34, 1.56, 0.64, 1), rotate 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.nd-nav__item:hover .nd-icon,
+.nd-nav__item:hover svg {
+  scale: 1.16;
+  rotate: -6deg;
+}
+
+.yl-crow {
+  animation: eg-row-slide 420ms var(--nd-glide) backwards;
+  animation-delay: calc(var(--eg-s, 0) * 32ms);
+}
+
+.yl-crow:nth-child(2) { --eg-s: 1; }
+.yl-crow:nth-child(3) { --eg-s: 2; }
+.yl-crow:nth-child(4) { --eg-s: 3; }
+.yl-crow:nth-child(5) { --eg-s: 4; }
+.yl-crow:nth-child(6) { --eg-s: 5; }
+.yl-crow:nth-child(7) { --eg-s: 6; }
+.yl-crow:nth-child(n + 8) { --eg-s: 7; }
+
+.yl-crow__title {
+  transition: translate 240ms var(--nd-glide);
+}
+
+.yl-crow:hover .yl-crow__title {
+  translate: 3px 0;
+}
+
+@keyframes eg-row-slide {
+  from {
+    opacity: 0;
+    translate: -14px 0;
+    filter: blur(5px);
+  }
+}
+
+/* Tabs unfold when they open. */
+.yl-ptab {
+  animation: eg-tab-in 420ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
+  transform-origin: 50% 100%;
+}
+
+@keyframes eg-tab-in {
+  from {
+    opacity: 0;
+    scale: 0.82 0.6;
+    translate: 0 8px;
+    filter: blur(4px);
+  }
+}
+
+/* A ticked row draws its tick; a row's icon swells when you point at it. ---------------- */
+.nd-check path {
+  stroke-dasharray: 16;
+  animation: eg-draw 380ms 120ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+
+@keyframes eg-draw {
+  from {
+    stroke-dashoffset: 16;
+  }
+}
+
+.yl-dd__icon {
+  transition: scale 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.yl-dd__item:hover .yl-dd__icon {
+  scale: 1.18;
+}
+
+/* The agent's status line: its mark glows, so a running chat looks it from across the room. */
+.yl-now__mark {
+  animation: eg-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes eg-breathe {
+  50% {
+    filter: drop-shadow(0 0 5px rgb(255 120 160 / 70%));
+  }
+}
+
+/* Tool and step rows: when one arrives it lands with a small overshoot. */
+.yl-tool {
+  animation: eg-tool-in 380ms cubic-bezier(0.34, 1.3, 0.64, 1) backwards;
+}
+
+@keyframes eg-tool-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+    scale: 0.97;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yl-dd,
+  .yl-dd .yl-dd__item,
+  .yl-dd .yl-dd__heading,
+  .nd-effort__fill::before,
+  .yl-crow,
+  .yl-ptab,
+  .yl-tool,
+  .yl-now__mark,
+  .yl-chat__send,
+  .nd-check path {
+    animation: none;
+  }
+  .yl-chat__card:focus-within::after {
+    animation: none;
+  }
+}

@@ -42,7 +42,7 @@ pub use store::types::*;
 pub use store::{Store, restart_interruption_message};
 
 /// The product's current name, as `packages/contracts/src/product.ts` spells it.
-pub const PRODUCT_NAME: &str = "Syntax";
+pub const PRODUCT_NAME: &str = "Egoista";
 
 /// Names the product had before [`PRODUCT_NAME`]; stored chats keep the text of their day.
 pub const EARLIER_PRODUCT_NAMES: &[&str] = &["TasteCode"];

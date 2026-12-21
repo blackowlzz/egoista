@@ -5,7 +5,7 @@ use egoista_contracts as c;
 use serde_json::{Value, json};
 
 /// The product name the user-facing strings use (`PRODUCT_NAME` in contracts).
-pub const PRODUCT_NAME: &str = "Syntax";
+pub const PRODUCT_NAME: &str = "Egoista";
 
 /// Claude reports the servers its own settings, plugins and claude.ai load. The product adds
 /// project servers to new sessions. An inherited server is not hidden per project, because that
