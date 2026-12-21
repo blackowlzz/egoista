@@ -6,19 +6,27 @@
   text-decoration-color: transparent;
 }
 
-/* The soft leading edge: the characters just shown fade in through three steps behind the veil
-   (chat/reveal-clock.ts, nearest the edge first), so the text reads as being written rather than
-   popping in. Ink at 22%, 50% and 78% of the text's colour; then the full colour. */
+/* The leading edge, Siri-like: the characters just written glow in violet, then pink, then
+   blue (the Apple Intelligence colours), while their ink fades up from faint to the text's own
+   colour. Three bands behind the veil (chat/reveal-clock.ts), nearest the edge first. Only the
+   colour and text-shadow of a highlight are painted, so the glow is a shadow, not a gradient. */
 ::highlight(yl-fresh-1) {
-  color: color-mix(in srgb, currentColor 22%, transparent);
+  color: color-mix(in srgb, currentColor 30%, transparent);
+  text-shadow:
+    0 0 6px rgb(167 139 250 / 0.95),
+    0 0 16px rgb(192 132 252 / 0.7);
 }
 
 ::highlight(yl-fresh-2) {
-  color: color-mix(in srgb, currentColor 50%, transparent);
+  color: color-mix(in srgb, currentColor 62%, transparent);
+  text-shadow:
+    0 0 6px rgb(244 114 182 / 0.7),
+    0 0 14px rgb(251 146 60 / 0.35);
 }
 
 ::highlight(yl-fresh-3) {
-  color: color-mix(in srgb, currentColor 78%, transparent);
+  color: color-mix(in srgb, currentColor 88%, transparent);
+  text-shadow: 0 0 8px rgb(96 165 250 / 0.5);
 }
 
 /* A code chip whose text is still veiled would show as an empty box, and a list item's bullet
