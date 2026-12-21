@@ -29,7 +29,9 @@ pub async fn open_folder(app: AppHandle) -> Option<String> {
     app.dialog().file().pick_folder(move |f| {
         let _ = tx.send(f.map(|p| p.to_string()));
     });
-    rx.await.ok().flatten()
+    let picked = rx.await.ok().flatten();
+    eprintln!("[open_folder] picked: {picked:?}");
+    picked
 }
 
 #[tauri::command]
