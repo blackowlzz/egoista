@@ -56,8 +56,8 @@ jobs:
       - name: Install the interface and the server
         run: pnpm install --frozen-lockfile --filter "@harness/ui..." --filter "@harness/server..."
 
-      - name: Build the interface
-        run: pnpm --filter @harness/ui build
+      - name: Build the interface (and what it imports)
+        run: pnpm --filter "@harness/ui..." build
 
       - name: Stage the server and Node for the installer
         run: node tools/scripts/stage-sidecar.mjs
