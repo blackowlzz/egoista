@@ -164,13 +164,13 @@
 
 @property --yl-on-x {
   syntax: '<number>';
-  inherits: false;
+  inherits: true;
   initial-value: 100;
 }
 
 @property --yl-on-w {
   syntax: '<number>';
-  inherits: false;
+  inherits: true;
   initial-value: 0;
 }
 
@@ -251,8 +251,6 @@
 }
 
 .yl-on > * {
-  --yl-on-x: inherit;
-  --yl-on-w: inherit;
   position: absolute;
   top: 0;
   bottom: 0;

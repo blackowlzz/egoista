@@ -1,6 +1,8 @@
 //! Tauri shell: replaces Electron's main process (`apps/desktop/src/main.ts`).
 //! The renderer is the unchanged React interface; `bridge.js` recreates `window.yolren`.
 mod commands;
+#[cfg(debug_assertions)]
+mod debug_eval;
 mod host_link;
 mod server_supervisor;
 
@@ -27,6 +29,8 @@ pub fn run() {
             commands::set_zoom,
             host_link::host_connect,
             host_link::host_post,
+            #[cfg(debug_assertions)]
+            debug_eval::debug_log,
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::Resized(_) = event {
@@ -35,6 +39,8 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(debug_assertions)]
+            debug_eval::watch(app.handle().clone());
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 handle.state::<server_supervisor::ServerSupervisor>().start(&handle).await;
