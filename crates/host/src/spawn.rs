@@ -265,7 +265,9 @@ pub(crate) async fn run(cmd: &Cmd, limits: Limits, input: Option<&[u8]>) -> io::
     let mut stderr = started.stderr.take();
     let mut out = Vec::new();
     let mut err = Vec::new();
-    let reading = read_both(&mut stdout, &mut stderr, &mut out, &mut err, limits.max_output);
+    // Boxed: the read buffers and the select! state are large, and this future is nested inside
+    // others already (git.read joins several). Kept on a worker's stack they overflowed it.
+    let reading = Box::pin(read_both(&mut stdout, &mut stderr, &mut out, &mut err, limits.max_output));
     let stopped = tokio::time::timeout(limits.timeout, reading).await.unwrap_or(true);
     if stopped {
         stopper.stop().await;
@@ -293,8 +295,8 @@ async fn read_both(
     err: &mut Vec<u8>,
     max: usize,
 ) -> bool {
-    let mut a = [0u8; 16 * 1024];
-    let mut b = [0u8; 16 * 1024];
+    let mut a = vec![0u8; 16 * 1024];
+    let mut b = vec![0u8; 16 * 1024];
     loop {
         tokio::select! {
             read = async { stdout.as_mut().unwrap().read(&mut a).await }, if stdout.is_some() => {

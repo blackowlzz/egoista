@@ -9,6 +9,15 @@ mod server_supervisor;
 use tauri::{Emitter, Manager, WindowEvent};
 
 pub fn run() {
+    // The host's request handlers are big nested futures (git, files, terminals); a debug build
+    // overflowed tokio's default 2 MiB worker stacks on them (segfault when opening a folder).
+    match tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(16 << 20).build() {
+        Ok(runtime) => {
+            let runtime: &'static tokio::runtime::Runtime = Box::leak(Box::new(runtime));
+            tauri::async_runtime::set(runtime.handle().clone());
+        }
+        Err(error) => eprintln!("cannot build the async runtime with a larger stack: {error}"),
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
