@@ -179,33 +179,103 @@ const INLINE = new RegExp(
 
 /** `root`: the chat's folder, once the text has settled: files it names become links. */
 /** What a Markdown that is still arriving shares among its words (`.yl-w`, styles/features/
-    stream.css): the start delay each word got, so a word keeps it across renders, and how many
-    new words this render has given one. Null once the Markdown is finished: plain text then. */
-type Stagger = { delays: Map<string, number>; fresh: number }
+    stream.css): when each word starts and how long it animates (kept across renders, so a
+    running animation is never retimed; `delay` -1 is a word that does not animate), the time the
+    next new word may start, and the recent spacing between word starts. Null once the Markdown
+    is finished: plain text then. */
+type Timing = { delay: number; duration: number; glow: boolean; born: number }
+type Stagger = {
+  words: Map<string, Timing>
+  next: number
+  lastStart: number
+  spacing: number
+  silent: boolean
+}
 const WordFade = createContext<Stagger | null>(null)
 /** Set by `BlockView` for the `inline` calls it makes (they run inside its render). */
 let fadeWords: Stagger | null = null
 
-/** Words that arrive together start one after another this far apart, up to the cap, so a
-    burst reads as a run of words rather than all at once. */
-const STAGGER_MS = 28
-const STAGGER_MAX_MS = 224
+/** New words start one after another, this far apart, so text arriving in bursts still runs
+    along as a wave. When more are waiting than this much time (`LAG_MS`) allows, the gap closes
+    up (down to `GAP_MIN_MS`). */
+const GAP_MS = 30
+const GAP_MIN_MS = 5
+const LAG_MS = 600
+const LAG_MAX_MS = 1500
+/** The effect spans about this many words however fast the text comes (its duration is that
+    many word spacings, within the limits), so it stays on the line being written instead of
+    spreading over several when the text runs fast. */
+const TAIL_WORDS = 5
+const DURATION_MIN_MS = 130
+const DURATION_MAX_MS = 420
+/** Only the last words of what is being written glow and blur (the edge); a new word further
+    back, in a burst, only fades in quickly, closer together. */
+const GLOW_WORDS = 5
+const SOFT_GAP_MS = 12
+const SOFT_MS = 160
+/** Text already this long when the Markdown first draws (a chat opened mid-answer) is shown as
+    it is; only text that arrives afterwards animates. */
+const SETTLED_WORDS = 24
+
+function timingFor(stagger: Stagger, glow: boolean): Timing {
+  if (stagger.silent) return { delay: -1, duration: 0, glow, born: 0 }
+  const now = performance.now()
+  const lag = Math.max(0, stagger.next - now)
+  const base = glow ? GAP_MS : SOFT_GAP_MS
+  const gap = lag > LAG_MS ? Math.max(GAP_MIN_MS, (base * LAG_MS) / lag) : base
+  const delay = Math.round(Math.min(lag, LAG_MAX_MS))
+  if (!glow) {
+    stagger.next = Math.max(stagger.next, now) + gap
+    return { delay, duration: SOFT_MS, glow, born: now }
+  }
+  const start = now + delay
+  const sample = Math.min(Math.max(start - stagger.lastStart, GAP_MIN_MS), 200)
+  stagger.spacing = stagger.spacing * 0.7 + sample * 0.3
+  stagger.lastStart = start
+  stagger.next = Math.max(stagger.next, now) + gap
+  const duration = Math.round(
+    Math.min(
+      Math.max(TAIL_WORDS * Math.min(stagger.spacing, sample), DURATION_MIN_MS),
+      DURATION_MAX_MS,
+    ),
+  )
+  return { delay, duration, glow, born: now }
+}
 
 /** A run of plain text with each word in its own element, keyed by its place: a word already
     there keeps its element (and its finished animation), a new word is a new element and
     animates in. */
 function fadingWords(piece: string, key: string, stagger: Stagger): ReactNode[] {
-  return piece.split(/(\s+)/).map((part, i) => {
+  const parts = piece.split(/(\s+)/)
+  const total = parts.filter((part) => part !== '' && !/^\s+$/.test(part)).length
+  let seen = 0
+  return parts.map((part, i) => {
     if (part === '' || /^\s+$/.test(part)) return part
     const at = `${key}.${i}`
-    let delay = stagger.delays.get(at)
-    if (delay === undefined) {
-      delay = Math.min(stagger.fresh * STAGGER_MS, STAGGER_MAX_MS)
-      stagger.fresh += 1
-      stagger.delays.set(at, delay)
+    const after = total - 1 - seen++
+    let timing = stagger.words.get(at)
+    if (timing === undefined) {
+      timing = timingFor(stagger, after < GLOW_WORDS)
+      stagger.words.set(at, timing)
+    } else if (timing.glow && timing.delay > 0 && after >= GLOW_WORDS) {
+      // Still waiting its turn, and the text has moved on past it: it is no longer the edge, so
+      // it fades in quickly now instead of glowing late.
+      const now = performance.now()
+      if (now < timing.born + timing.delay) {
+        timing = { delay: 0, duration: SOFT_MS, glow: false, born: now }
+        stagger.words.set(at, timing)
+      }
     }
     return (
-      <span key={at} className="yl-w" style={delay ? { animationDelay: `${delay}ms` } : undefined}>
+      <span
+        key={at}
+        className={timing.delay < 0 ? 'yl-w yl-w--still' : timing.glow ? 'yl-w' : 'yl-w yl-w--soft'}
+        style={
+          timing.delay < 0
+            ? undefined
+            : { animationDuration: `${timing.duration}ms`, animationDelay: `${timing.delay}ms` }
+        }
+      >
         {part}
       </span>
     )
@@ -410,8 +480,18 @@ function chunks(text: string): string[] {
     still streaming, so the files it names aren't looked at yet. */
 export function Markdown({ text, chat, live }: { text: string; chat?: string; live?: boolean }) {
   const folder = useContext(FilesRoot)
-  const stagger = useRef<Stagger>({ delays: new Map(), fresh: 0 })
-  stagger.current.fresh = 0
+  const stagger = useRef<Stagger | null>(null)
+  // Text that is already long when it is first drawn is not animated (see SETTLED_WORDS).
+  stagger.current ??= {
+    words: new Map(),
+    next: 0,
+    lastStart: 0,
+    spacing: 40,
+    silent: text.split(/\s+/).length > SETTLED_WORDS,
+  }
+  useEffect(() => {
+    if (stagger.current) stagger.current.silent = false
+  }, [])
   useSettledReply(!!live, folder)
   return (
     <PictureChat value={chat}>
