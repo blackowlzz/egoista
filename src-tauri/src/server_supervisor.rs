@@ -68,6 +68,7 @@ impl ServerSupervisor {
         cmd.arg(&main)
             .env("HARNESS_DATA_DIR", &data)
             .env("HARNESS_PORT", PORT.to_string())
+            .env("HARNESS_EDITION", "claude")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

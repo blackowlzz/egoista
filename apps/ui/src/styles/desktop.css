@@ -2141,6 +2141,10 @@ html:not([data-material='none']) .nd[data-peek] .nd-rail__inner {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* The word is cut at its line box (line-height 1), which shaves the descenders off g, p, y.
+     Padding widens what is shown and the equal negative margin keeps the layout as it was. */
+  padding-block: 0.25em;
+  margin-block: -0.25em;
 }
 
 .yl-chat__tray .yl-chat__group .yl-chat__chip > .nd-swap:not([data-easing]) {
