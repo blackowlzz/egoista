@@ -369,7 +369,7 @@ describe('claude event translation', () => {
       },
       't1',
     )
-    expect(events[0]).toMatchObject({ item: { text: 'v22' } })
+    expect(events[0]).toMatchObject({ item: { text: 'Tool result\n\nv22' } })
   })
 
   it('ignores envelopes it does not understand instead of throwing', () => {

@@ -123,7 +123,9 @@ export function toDomainEvents(
             turnId,
             type: block.is_error ? ('error' as const) : ('tool_call' as const),
             status: 'completed' as const,
-            text,
+            // A tool call's text starts with its name; with no call to name it, a result that
+            // opens with a markdown heading would be read as the tool "##".
+            text: block.is_error ? text : `Tool result\n\n${text}`,
             createdAt: at,
           },
         },

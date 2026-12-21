@@ -246,7 +246,7 @@ export function historyItems(
           ...call,
           type: call?.type ?? 'tool_call',
           status: block.is_error && !planned ? 'failed' : 'completed',
-          ...(edited || planned ? {} : { text: call?.text ? `${call.text}\n\n${text}` : text }),
+          ...(edited || planned ? {} : { text: call?.text ? `${call.text}\n\n${text}` : block.is_error ? text : `Tool result\n\n${text}` }),
           ...(attachments.length ? { attachments } : {}),
           ...(call?.command ? { command: call.command } : {}),
           ...(call?.path ? { path: call.path } : {}),
