@@ -25,3 +25,8 @@ tracing.workspace = true
 egoista-host = { path = "../crates/host" }
 egoista-proc = { path = "../crates/proc" }
 trash = "5"
+
+[features]
+default = ["custom-protocol"]
+# Serve apps/ui/dist from the binary instead of the devUrl (needed for any build without `tauri dev`).
+custom-protocol = ["tauri/custom-protocol"]
