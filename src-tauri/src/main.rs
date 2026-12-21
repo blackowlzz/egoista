@@ -10,21 +10,14 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-/// WebKitGTK leaves stale tiles after animations on some GPU stacks (seen on NVIDIA + Wayland:
-/// icons draw garbled until hovered). Its DMA-BUF renderer is the usual cause; turn it off unless
-/// the user set the variable themselves. `EGOISTA_SAFE_GFX=1` also turns GPU compositing off.
+/// Opt-in: `EGOISTA_SAFE_GFX=1` turns off WebKitGTK's DMA-BUF renderer, which cures stale tiles
+/// after animations on some GPU stacks (icons garbled until hovered, seen on NVIDIA + Wayland).
+/// It is not the default: measured here it costs about 8x the CPU during animations, which shows
+/// as frame lag. A variable the user set themselves always wins.
 fn linux_graphics_workarounds() {
     #[cfg(target_os = "linux")]
-    {
-        let set = |key: &str| {
-            if std::env::var_os(key).is_none() {
-                // SAFETY: called first thing in `main`, before any other thread exists.
-                unsafe { std::env::set_var(key, "1") };
-            }
-        };
-        set("WEBKIT_DISABLE_DMABUF_RENDERER");
-        if std::env::var_os("EGOISTA_SAFE_GFX").is_some() {
-            set("WEBKIT_DISABLE_COMPOSITING_MODE");
-        }
+    if std::env::var_os("EGOISTA_SAFE_GFX").is_some() && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // SAFETY: called first thing in `main`, before any other thread exists.
+        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     }
 }

@@ -21,3 +21,12 @@ codegen-units = 1
 strip = true
 panic = "abort"
 opt-level = 3
+
+# `cargo run` is a debug build: unoptimised tokio/serde/sqlite and host code made the app slow
+# and let nested futures overflow the stack. Optimise dependencies fully, our own crates lightly.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
