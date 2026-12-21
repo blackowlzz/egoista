@@ -762,11 +762,11 @@ export function createRevealClock(env: RevealEnvironment): RevealClock {
 }
 
 /**
- * Whether the soft leading edge is drawn: its three bands need `::highlight(yl-fresh-*)` rules,
- * which this interface doesn't have (a look for the owner and the designer to choose). Off, the
+ * Whether the soft leading edge is drawn: its three bands need `::highlight(yl-fresh-*)` rules
+ * (styles/features/stream.css; on at the owner's request, 2026-12-21). Off, the
  * bands go to highlights the browser never sees, so it doesn't redraw them every frame.
  */
-const SOFT_EDGE = false
+const SOFT_EDGE = true
 
 function browserEnvironment(): RevealEnvironment {
   const supported =
