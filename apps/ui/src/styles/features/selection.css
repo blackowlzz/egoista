@@ -1,0 +1,22 @@
+/* TasteCode's: only the chat's own text can be selected. Select-all or a drag across the window
+   used to paint the sidebar, tabs and buttons too. The thread (`.yl-thread__col`) and the fields
+   that take text keep selection; its buttons stay unselectable (chat.css). Rules elsewhere that
+   already say `user-select: text` (the file viewer, the terminal, settings fields) still win. */
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.yl-thread__col {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+input,
+textarea,
+[contenteditable],
+[contenteditable] * {
+  -webkit-user-select: text;
+  user-select: text;
+}

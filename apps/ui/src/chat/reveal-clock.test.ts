@@ -392,9 +392,9 @@ describe('reveal clock leading edge', () => {
     }
     widths.sort((a, b) => a - b)
     const median = widths[Math.floor(widths.length / 2)]!
-    // About 28 characters at this speed (375 per second), capped by the ramp's longest time.
+    // About 12 characters at this speed (375 per second).
     expect(median).toBeGreaterThanOrEqual(8)
-    expect(median).toBeLessThanOrEqual(44)
+    expect(median).toBeLessThanOrEqual(16)
   })
 
   it('lets the bands close once the edge stops, and drains only then', () => {
@@ -442,7 +442,7 @@ describe('reveal clock leading edge', () => {
     }
     expect(widths.length).toBeGreaterThan(40)
     expect(Math.min(...widths)).toBeGreaterThanOrEqual(12)
-    expect(Math.max(...widths)).toBeLessThanOrEqual(44)
+    expect(Math.max(...widths)).toBeLessThanOrEqual(18)
   })
 
   it('replaces a range only when its boundaries moved', () => {

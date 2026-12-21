@@ -30,6 +30,10 @@ import '../styles/features/stream.css'
 
 type Said = Extract<ChatItem, { kind: 'text' }>
 
+/** Streamed text fades in word by word (Markdown.tsx, `.yl-w`); the character-by-character veil
+    below is not used while this is on. */
+const WORD_FADE = true
+
 /** Boxes that wait for their text: code chips, list items (their bullet or task box), formulas. */
 const BOXES = ':not(pre) > code, li, .yl-math'
 
@@ -132,7 +136,7 @@ export function SayRow({ item, chat }: { item: Said; chat: string }) {
     if (!r) {
       // Only text that arrives while the row is drawn: what's there now shows. Nothing to watch
       // where nothing is ever veiled (no Highlight API, reduced motion, a hidden window).
-      if (!live || !revealClock().enabled()) return
+      if (WORD_FADE || !live || !revealClock().enabled()) return
       const watch = new MutationObserver((records) => {
         const now = reveal.current
         if (now && !now.drained) sync(el, now, records)

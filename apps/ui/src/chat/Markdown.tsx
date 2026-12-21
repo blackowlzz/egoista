@@ -13,7 +13,7 @@
  * in code, a link or the text, opens in the panel's Files once the reply has settled
  * (features/links). It never takes the window anywhere. Styles: chat.css.
  */
-import { useContext, useEffect, type ReactNode } from 'react'
+import { createContext, memo, useContext, useEffect, type ReactNode } from 'react'
 import {
   FileLink,
   FilesRoot,
@@ -178,11 +178,37 @@ const INLINE = new RegExp(
 )
 
 /** `root`: the chat's folder, once the text has settled: files it names become links. */
+/** Whether the Markdown being drawn is still arriving: its words then come in one by one
+    (`.yl-w`, styles/features/stream.css). Set by `BlockView` for the `inline` calls it makes. */
+const WordFade = createContext(false)
+let fadeWords = false
+
+/** A run of plain text with each word in its own element, keyed by its place: words already
+    there keep their element (and their finished animation), a new word is a new element and
+    fades in. */
+function fadingWords(piece: string, key: string): ReactNode[] {
+  return piece
+    .split(/(\s+)/)
+    .map((part, i) =>
+      part === '' || /^\s+$/.test(part) ? (
+        part
+      ) : (
+        <span key={`${key}.${i}`} className="yl-w">
+          {part}
+        </span>
+      ),
+    )
+}
+
 function inline(text: string, key = '', root: string | null = null): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
   const words = (piece: string, at: number) =>
-    root ? out.push(...proseFiles(piece, root, `${key}${at}`)) : out.push(piece)
+    fadeWords
+      ? out.push(...fadingWords(piece, `${key}${at}`))
+      : root
+        ? out.push(...proseFiles(piece, root, `${key}${at}`))
+        : out.push(piece)
   for (const match of text.matchAll(INLINE)) {
     const at = match.index
     if (at > last) words(text.slice(last, at), last)
@@ -247,6 +273,7 @@ function inline(text: string, key = '', root: string | null = null): ReactNode[]
 
 function BlockView({ block }: { block: Block }): ReactNode {
   const root = useContext(FilesRoot)
+  fadeWords = useContext(WordFade)
   switch (block.kind) {
     case 'p':
       return (
@@ -318,7 +345,8 @@ function Blocks({ blocks }: { blocks: Block[] }) {
   return blocks.map((block, i) => <BlockView key={i} block={block} />)
 }
 
-function Chunk({ source }: { source: string }) {
+// Memoised: a chunk whose source is unchanged is not parsed or drawn again as more text arrives.
+const Chunk = memo(function Chunk({ source }: { source: string }) {
   // KaTeX starts loading as soon as a formula may be coming, so it has usually arrived by the
   // time the formula closes and draws once.
   const math = mayHaveMath(source)
@@ -326,7 +354,7 @@ function Chunk({ source }: { source: string }) {
     if (math) void loadMath()
   }, [math])
   return <Blocks blocks={parse(source)} />
-}
+})
 
 function chunks(text: string): string[] {
   const out: string[] = []
@@ -374,11 +402,13 @@ export function Markdown({ text, chat, live }: { text: string; chat?: string; li
   return (
     <PictureChat value={chat}>
       <FilesRoot value={live ? null : folder}>
-        <div className="yl-md">
-          {chunks(text).map((source, i) => (
-            <Chunk key={i} source={source} />
-          ))}
-        </div>
+        <WordFade.Provider value={!!live}>
+          <div className="yl-md">
+            {chunks(text).map((source, i) => (
+              <Chunk key={i} source={source} />
+            ))}
+          </div>
+        </WordFade.Provider>
       </FilesRoot>
     </PictureChat>
   )

@@ -56,4 +56,46 @@
       set: (f) => { if (Number.isFinite(f) && f >= 0.25 && f <= 5) { zoom = f; invoke('set_zoom', { factor: f }) } },
     },
   }
+  // A window with no frame: WebKitGTK ignores `-webkit-app-region`, so moving and resizing are
+  // done here. The drag zone is the top bar (`--nd-head-h`) wherever nothing clickable is; the
+  // edges and corners are thin invisible handles.
+  const win = () => window.__TAURI__.window.getCurrentWindow()
+  const CLICKABLE = 'button, a, input, textarea, select, [role="tab"], [role="button"], [role="menuitem"], [contenteditable], dialog, .yl-ptab, .nd-top button'
+  const headHeight = () => {
+    const root = document.querySelector('.nd') || document.documentElement
+    const value = parseFloat(getComputedStyle(root).getPropertyValue('--nd-head-h'))
+    return Number.isFinite(value) && value > 0 ? value : 44
+  }
+  const inTopBar = (e) => e.clientY <= headHeight() && !(e.target instanceof Element && e.target.closest(CLICKABLE))
+  window.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !inTopBar(e)) return
+    if (e.detail === 2) invoke('frame_toggle_maximize')
+    else win().startDragging()
+  }, true)
+
+  const EDGE = 5
+  const handles = [
+    ['North', 'ns-resize', { top: 0, left: EDGE, right: EDGE, height: EDGE }],
+    ['South', 'ns-resize', { bottom: 0, left: EDGE, right: EDGE, height: EDGE }],
+    ['West', 'ew-resize', { left: 0, top: EDGE, bottom: EDGE, width: EDGE }],
+    ['East', 'ew-resize', { right: 0, top: EDGE, bottom: EDGE, width: EDGE }],
+    ['NorthWest', 'nwse-resize', { top: 0, left: 0, width: EDGE, height: EDGE }],
+    ['NorthEast', 'nesw-resize', { top: 0, right: 0, width: EDGE, height: EDGE }],
+    ['SouthWest', 'nesw-resize', { bottom: 0, left: 0, width: EDGE, height: EDGE }],
+    ['SouthEast', 'nwse-resize', { bottom: 0, right: 0, width: EDGE, height: EDGE }],
+  ]
+  const mount = () => {
+    for (const [direction, cursor, place] of handles) {
+      const el = document.createElement('div')
+      Object.assign(el.style, { position: 'fixed', zIndex: '2147483647', cursor, ...Object.fromEntries(Object.entries(place).map(([k, v]) => [k, typeof v === 'number' ? v + 'px' : v])) })
+      el.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || maximized) return
+        e.preventDefault()
+        win().startResizeDragging(direction)
+      })
+      document.documentElement.appendChild(el)
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount)
+  else mount()
 })()

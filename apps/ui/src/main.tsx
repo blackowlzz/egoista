@@ -5,6 +5,7 @@ import { isStartupBenchmark, reportStartupMilestone } from './engine/core/dev-ru
 import './features/upgrade/classic-settings'
 import './styles/tokens.css'
 import './styles/desktop.css'
+import './styles/features/selection.css'
 import { StrictMode, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'

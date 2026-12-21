@@ -78,16 +78,16 @@ const FINISH_FALLBACK_MS = 1000
  * The soft leading edge: freshly shown characters fade in through three
  * steps over about this many characters at the current speed...
  */
-const RAMP_CHARACTERS = 20
+const RAMP_CHARACTERS = 12
 /** ...but never quicker or slower than these, and re-timed at most this often. */
-const RAMP_MIN_MS = 60
-const RAMP_MAX_MS = 260
+const RAMP_MIN_MS = 30
+const RAMP_MAX_MS = 110
 const RAMP_RETIME_MS = 250
 /**
  * And never wider than this, so text that catches up quickly (after a
  * stalled frame) still fades in at a compact edge instead of a long wash.
  */
-const RAMP_MAX_CHARACTERS = 32
+const RAMP_MAX_CHARACTERS = 18
 
 export const REVEAL_VEIL = 'yl-veil'
 /** The fade bands behind the edge, nearest first. */
@@ -762,11 +762,11 @@ export function createRevealClock(env: RevealEnvironment): RevealClock {
 }
 
 /**
- * Whether the soft leading edge is drawn: its three bands need `::highlight(yl-fresh-*)` rules
- * (styles/features/stream.css; on at the owner's request, 2026-12-21). Off, the
+ * Whether the soft leading edge is drawn: its three bands need `::highlight(yl-fresh-*)` rules,
+ * which this interface doesn't have (a look for the owner and the designer to choose). Off, the
  * bands go to highlights the browser never sees, so it doesn't redraw them every frame.
  */
-const SOFT_EDGE = true
+const SOFT_EDGE = false
 
 function browserEnvironment(): RevealEnvironment {
   const supported =

@@ -26,11 +26,27 @@ const productName: Plugin = {
   transformIndexHtml: (html) => html.replaceAll('__PRODUCT_NAME__', PRODUCT_NAME),
 }
 
+/** WebKitGTK (the Tauri webview on Linux) knows `-webkit-user-select` only: every `user-select`
+    declaration of the stylesheets gets its prefixed twin, or the interface's rules do nothing. */
+const webkitUserSelect: Plugin = {
+  name: 'webkit-user-select',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!/\.css(?:$|\?)/.test(id)) return null
+    return code.replace(
+      /(^|[;{\s])user-select:\s*([^;}]+)/g,
+      (_all, before: string, value: string) =>
+        `${before}-webkit-user-select: ${value}; user-select: ${value}`,
+    )
+  },
+}
+
 export default defineConfig({
   base: './',
   plugins: [
     contentSecurityPolicy,
     productName,
+    webkitUserSelect,
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
