@@ -4,6 +4,9 @@
 // Uint8Array does not survive JSON, so it is tagged {$u8: base64} on the way out and back.
 (() => {
   if (window.yolren) return
+  // The classic preload's `window.harness`: the engine reads `isDesktop` to turn the server
+  // connection on. Every other member is optional in the UI and is simply absent here.
+  window.harness = { isDesktop: true }
   const T = window.__TAURI__
   const invoke = (cmd, args) => T.core.invoke(cmd, args)
   const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s) }

@@ -101,6 +101,7 @@ import { STREAM_QUIET_BACKGROUND_WAIT_MS, StreamQuiet } from './stream-quiet.js'
 
 const SERVER_VERSION = '0.0.0'
 const DEFAULT_RENDERER_ORIGIN = 'http://127.0.0.1:5184'
+const TAURI_ORIGINS = new Set(['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost'])
 /** When no client has asked for its projects by then, background work starts anyway. */
 const BACKGROUND_WORK_DELAY_MS = 1_500
 /**
@@ -2658,7 +2659,9 @@ export function allowedOrigin(
   accessToken?: string,
   rendererOrigin = DEFAULT_RENDERER_ORIGIN,
 ): boolean {
-  if (origin === undefined || origin === 'file://') return true
+  // `tauri://localhost` (Linux/macOS) and `http(s)://tauri.localhost` (Windows) are the Tauri
+  // shell's own pages; no website can carry them, so they are trusted like `file://`.
+  if (origin === undefined || origin === 'file://' || TAURI_ORIGINS.has(origin)) return true
   if (origin === 'null') return false
   try {
     const parsed = new URL(origin)
