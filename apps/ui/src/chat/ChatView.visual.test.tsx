@@ -38,7 +38,7 @@ vi.mock('./Markdown', () => ({
     return <p>{text}</p>
   },
 }))
-// The answer's row as it arrives, every batch (smooth.tsx reveals it over frames; not measured here).
+// The answer's row as it arrives, every batch (smooth.tsx draws it; its word fade is not measured here).
 vi.mock('./smooth', async () => {
   const { useContext } = await import('react')
   const { VisualAnswer } = await import('./visualKit')

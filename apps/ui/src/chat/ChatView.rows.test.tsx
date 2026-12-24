@@ -38,7 +38,7 @@ vi.mock('./Markdown', () => ({
     return <p>{text}</p>
   },
 }))
-// The answer's row as it arrives, every batch (smooth.tsx reveals it over frames; not measured here).
+// The answer's row as it arrives, every batch (smooth.tsx draws it; its word fade is not measured here).
 vi.mock('./smooth', () => ({
   SayRow: ({ item }: { item: { text: string } }) => {
     count(`md:${item.text.slice(0, 2)}`)

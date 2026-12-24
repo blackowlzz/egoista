@@ -23,7 +23,8 @@ export type GitCommand = (
 export const runGitCommand: GitCommand = async (cwd, args, options = {}) => {
   try {
     // A credential prompt has no terminal to answer it; fail instead of waiting.
-    const child = spawnCli('git', args, { cwd, env: gitEnvironment({ GIT_TERMINAL_PROMPT: '0' }) })
+    const env = gitEnvironment({ GIT_TERMINAL_PROMPT: '0', ...englishMessages() })
+    const child = spawnCli('git', args, { cwd, env })
     const captured = captureCli(child, options.timeoutMs ?? READ_TIMEOUT_MS, OUTPUT_LIMIT)
     child.stdin.on('error', () => undefined)
     child.stdin.end(options.stdin)
@@ -39,6 +40,16 @@ export const runGitCommand: GitCommand = async (cwd, args, options = {}) => {
         : 'Git did not finish in time.',
     }
   }
+}
+
+/**
+ * Git's messages in English: refusals are recognised by their words, which git translates
+ * ("nothing to commit", "[rejected]"). Only the messages: the character set stays the
+ * user's, for hooks and file names. LC_ALL outranks LC_MESSAGES, so it moves to LC_CTYPE.
+ */
+function englishMessages(): NodeJS.ProcessEnv {
+  const all = process.env['LC_ALL']
+  return { LC_MESSAGES: 'C', LANGUAGE: 'C', ...(all ? { LC_ALL: '', LC_CTYPE: all } : {}) }
 }
 
 /**

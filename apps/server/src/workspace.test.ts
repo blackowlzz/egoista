@@ -47,7 +47,7 @@ describe('workspace branches', () => {
   it('lists and switches to a branch that shares its name with a tag', async () => {
     const repo = repository()
     git(repo, 'branch', 'release')
-    git(repo, 'tag', 'release')
+    git(repo, 'tag', '--no-sign', 'release')
     expect(await listWorkspaceBranches(repo)).toEqual(['main', 'feature/shelf', 'release'])
     expect((await switchWorkspaceBranch(repo, 'release')).branch).toBe('release')
     expect(await listWorkspaceBranches(repo)).toEqual(['release', 'feature/shelf', 'main'])

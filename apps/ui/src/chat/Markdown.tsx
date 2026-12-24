@@ -177,7 +177,6 @@ const INLINE = new RegExp(
   'g',
 )
 
-/** `root`: the chat's folder, once the text has settled: files it names become links. */
 /** What a Markdown that is still arriving shares among its words (`.yl-w`, styles/features/
     stream.css): when each word starts and how long it animates (kept across renders, so a
     running animation is never retimed; `delay` -1 is a word that does not animate), the time the
@@ -282,7 +281,9 @@ function fadingWords(piece: string, key: string, stagger: Stagger): ReactNode[] 
   })
 }
 
-function inline(text: string, key = '', root: string | null = null): ReactNode[] {
+/** `key`: where this text is, to start its React keys with. `root`: the chat's folder, once the
+    text has settled: files it names become links. */
+function inline(text: string, key: string, root: string | null = null): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
   const words = (piece: string, at: number) =>
@@ -353,19 +354,21 @@ function inline(text: string, key = '', root: string | null = null): ReactNode[]
   return out
 }
 
-function BlockView({ block }: { block: Block }): ReactNode {
+/** `at`: the block's place in the Markdown (`2/0/`). It starts the key of every word in it, so
+    no two blocks share a word's timing (`Stagger.words`). */
+function BlockView({ block, at }: { block: Block; at: string }): ReactNode {
   const root = useContext(FilesRoot)
   fadeWords = useContext(WordFade)
   switch (block.kind) {
     case 'p':
       return (
         <ReplyPictures text={block.text}>
-          <p>{inline(block.text, '', root)}</p>
+          <p>{inline(block.text, at, root)}</p>
         </ReplyPictures>
       )
     case 'h': {
       const Tag = `h${Math.min(block.level + 1, 6)}` as 'h2'
-      return <Tag data-level={block.level}>{inline(block.text, '', root)}</Tag>
+      return <Tag data-level={block.level}>{inline(block.text, at, root)}</Tag>
     }
     case 'code':
       if (block.lang === 'visual') return <Visual source={block.text} open={!block.closed} />
@@ -373,7 +376,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
     case 'quote':
       return (
         <blockquote>
-          <Blocks blocks={block.blocks} />
+          <Blocks blocks={block.blocks} at={at} />
         </blockquote>
       )
     case 'hr':
@@ -391,7 +394,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
           {block.items.map((item, i) => (
             <li key={i} data-task={item.task === null ? undefined : item.task ? 'done' : 'open'}>
               {item.task !== null && <span className="yl-md__box" aria-hidden />}
-              <Blocks blocks={item.blocks} />
+              <Blocks blocks={item.blocks} at={`${at}${i}/`} />
             </li>
           ))}
         </Tag>
@@ -404,7 +407,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
             <thead>
               <tr>
                 {block.head.map((cell, i) => (
-                  <th key={i}>{inline(cell, '', root)}</th>
+                  <th key={i}>{inline(cell, `${at}h${i}/`, root)}</th>
                 ))}
               </tr>
             </thead>
@@ -412,7 +415,7 @@ function BlockView({ block }: { block: Block }): ReactNode {
               {block.rows.map((row, r) => (
                 <tr key={r}>
                   {block.head.map((_, c) => (
-                    <td key={c}>{inline(row[c] ?? '', '', root)}</td>
+                    <td key={c}>{inline(row[c] ?? '', `${at}${r}-${c}/`, root)}</td>
                   ))}
                 </tr>
               ))}
@@ -423,19 +426,19 @@ function BlockView({ block }: { block: Block }): ReactNode {
   }
 }
 
-function Blocks({ blocks }: { blocks: Block[] }) {
-  return blocks.map((block, i) => <BlockView key={i} block={block} />)
+function Blocks({ blocks, at }: { blocks: Block[]; at: string }) {
+  return blocks.map((block, i) => <BlockView key={i} block={block} at={`${at}${i}/`} />)
 }
 
 // Memoised: a chunk whose source is unchanged is not parsed or drawn again as more text arrives.
-const Chunk = memo(function Chunk({ source }: { source: string }) {
+const Chunk = memo(function Chunk({ source, at }: { source: string; at: string }) {
   // KaTeX starts loading as soon as a formula may be coming, so it has usually arrived by the
   // time the formula closes and draws once.
   const math = mayHaveMath(source)
   useEffect(() => {
     if (math) void loadMath()
   }, [math])
-  return <Blocks blocks={parse(source)} />
+  return <Blocks blocks={parse(source)} at={at} />
 })
 
 function chunks(text: string): string[] {
@@ -499,7 +502,7 @@ export function Markdown({ text, chat, live }: { text: string; chat?: string; li
         <WordFade.Provider value={live ? stagger.current : null}>
           <div className="yl-md">
             {chunks(text).map((source, i) => (
-              <Chunk key={i} source={source} />
+              <Chunk key={i} at={`${i}/`} source={source} />
             ))}
           </div>
         </WordFade.Provider>

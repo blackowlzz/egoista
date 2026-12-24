@@ -1,6 +1,7 @@
 import babel from '@rolldown/plugin-babel'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import type { Plugin } from 'vite'
+import { defineConfig } from 'vitest/config'
 import { PRODUCT_NAME } from './src/product'
 
 /** The TasteCode server the interface reaches: its origin goes into the CSP. */
@@ -50,6 +51,12 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
+  test: {
+    // Node 25+ has its own `localStorage`, undefined without a file, which hides happy-dom's.
+    execArgv: process.allowedNodeEnvironmentFlags.has('--no-experimental-webstorage')
+      ? ['--no-experimental-webstorage']
+      : [],
+  },
   server: {
     // IPv4 explicitly: Vite's default `localhost` resolves to ::1 first on Windows, while
     // Electron and the server use 127.0.0.1, and the window opens blank.

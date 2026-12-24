@@ -5,7 +5,8 @@
    - the composer has a slow gradient edge while it has focus;
    - the effort slider's fill sends out sparks, more of them the higher the level.
    Only opacity, translate, scale and filter are animated, and every animation uses `backwards`,
-   so nothing is left on an element once it has run. */
+   so nothing is left on an element once it has run. Nothing loops while the app is idle: a
+   loop redraws every frame, so only a running agent (or an open popup) keeps one going. */
 
 /* Menus ------------------------------------------------------------------------------------ */
 .yl-dd {
@@ -52,17 +53,39 @@
   animation-delay: calc(var(--eg-i, 0) * 24ms + 50ms);
 }
 
-.yl-dd :nth-child(2) { --eg-i: 1; }
-.yl-dd :nth-child(3) { --eg-i: 2; }
-.yl-dd :nth-child(4) { --eg-i: 3; }
-.yl-dd :nth-child(5) { --eg-i: 4; }
-.yl-dd :nth-child(6) { --eg-i: 5; }
-.yl-dd :nth-child(7) { --eg-i: 6; }
-.yl-dd :nth-child(8) { --eg-i: 7; }
-.yl-dd :nth-child(9) { --eg-i: 8; }
-.yl-dd :nth-child(10) { --eg-i: 9; }
-.yl-dd :nth-child(11) { --eg-i: 10; }
-.yl-dd :nth-child(n + 12) { --eg-i: 11; }
+.yl-dd :nth-child(2) {
+  --eg-i: 1;
+}
+.yl-dd :nth-child(3) {
+  --eg-i: 2;
+}
+.yl-dd :nth-child(4) {
+  --eg-i: 3;
+}
+.yl-dd :nth-child(5) {
+  --eg-i: 4;
+}
+.yl-dd :nth-child(6) {
+  --eg-i: 5;
+}
+.yl-dd :nth-child(7) {
+  --eg-i: 6;
+}
+.yl-dd :nth-child(8) {
+  --eg-i: 7;
+}
+.yl-dd :nth-child(9) {
+  --eg-i: 8;
+}
+.yl-dd :nth-child(10) {
+  --eg-i: 9;
+}
+.yl-dd :nth-child(11) {
+  --eg-i: 10;
+}
+.yl-dd :nth-child(n + 12) {
+  --eg-i: 11;
+}
 
 @keyframes eg-row-in {
   from {
@@ -113,9 +136,10 @@
   transition: opacity 420ms ease;
 }
 
+/* One turn when the box takes focus, then it rests. */
 .yl-chat__card:focus-within::after {
   opacity: 0.9;
-  animation: eg-edge 6s linear infinite;
+  animation: eg-edge 6s linear;
 }
 
 @keyframes eg-edge {
@@ -167,7 +191,11 @@
 .nd-effort .nd-effort__thumb {
   filter: drop-shadow(
     0 0 calc(3px + var(--eg-t) * 8px)
-      color-mix(in oklab, color-mix(in oklab, #4f7dff, #ff4f93 calc(var(--eg-t) * 100%)) 75%, transparent)
+      color-mix(
+        in oklab,
+        color-mix(in oklab, #4f7dff, #ff4f93 calc(var(--eg-t) * 100%)) 75%,
+        transparent
+      )
   );
 }
 
@@ -185,7 +213,7 @@
 }
 
 /* Send: the arrow leans in on hover, the button gives under a press, and a ready button sends
-   a slow ring out. Stop pulses faster: something is running. */
+   two slow rings out. Stop keeps pulsing, faster: something is running. */
 .yl-chat__send svg {
   transition: translate 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -195,7 +223,9 @@
 }
 
 .yl-chat__send {
-  transition: scale 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition:
+    scale 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 180ms ease;
 }
 
 .yl-chat__send:active:not(:disabled) {
@@ -203,7 +233,7 @@
 }
 
 .yl-chat__send:not(:disabled):not([data-stop]) {
-  animation: eg-ready 3.2s ease-out infinite;
+  animation: eg-ready 3.2s ease-out 2;
 }
 
 .yl-chat__send[data-stop] {
@@ -221,12 +251,17 @@
 }
 
 /* Anything you press gives a little, then springs back past its size. ------------------- */
+/* `transition` replaces the whole list: the designer's own fades are named again. (Sidebar
+   rows keep theirs: desktop.css outranks this.) */
 .yl-chat__chip,
 .nd-top__icon,
-.nd-nav__item,
 .yl-hov,
 .yl-ptab__main {
-  transition: scale 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition:
+    scale 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 160ms ease,
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
 }
 
 .yl-chat__chip:active,
@@ -241,7 +276,9 @@
 /* Sidebar: icons hop on hover, rows slide in when a list opens and lean towards the pointer. */
 .nd-nav__item .nd-icon,
 .nd-nav__item svg {
-  transition: scale 260ms cubic-bezier(0.34, 1.56, 0.64, 1), rotate 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition:
+    scale 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    rotate 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .nd-nav__item:hover .nd-icon,
@@ -255,13 +292,27 @@
   animation-delay: calc(var(--eg-s, 0) * 32ms);
 }
 
-.yl-crow:nth-child(2) { --eg-s: 1; }
-.yl-crow:nth-child(3) { --eg-s: 2; }
-.yl-crow:nth-child(4) { --eg-s: 3; }
-.yl-crow:nth-child(5) { --eg-s: 4; }
-.yl-crow:nth-child(6) { --eg-s: 5; }
-.yl-crow:nth-child(7) { --eg-s: 6; }
-.yl-crow:nth-child(n + 8) { --eg-s: 7; }
+.yl-crow:nth-child(2) {
+  --eg-s: 1;
+}
+.yl-crow:nth-child(3) {
+  --eg-s: 2;
+}
+.yl-crow:nth-child(4) {
+  --eg-s: 3;
+}
+.yl-crow:nth-child(5) {
+  --eg-s: 4;
+}
+.yl-crow:nth-child(6) {
+  --eg-s: 5;
+}
+.yl-crow:nth-child(7) {
+  --eg-s: 6;
+}
+.yl-crow:nth-child(n + 8) {
+  --eg-s: 7;
+}
 
 .yl-crow__title {
   transition: translate 240ms var(--nd-glide);
@@ -314,8 +365,9 @@
   scale: 1.18;
 }
 
-/* The agent's status line: its mark glows, so a running chat looks it from across the room. */
-.yl-now__mark {
+/* The agent's status line: its mark glows, so a running chat looks it from across the room.
+   Only while the line is open: closed ones stay in the page. */
+.yl-acc[data-open] .yl-now__mark:not(.f-agentset-cont__mark) {
   animation: eg-breathe 2.4s ease-in-out infinite;
 }
 
@@ -338,6 +390,7 @@
   }
 }
 
+/* Selectors as specific as the ones they stop. */
 @media (prefers-reduced-motion: reduce) {
   .yl-dd,
   .yl-dd .yl-dd__item,
@@ -346,12 +399,32 @@
   .yl-crow,
   .yl-ptab,
   .yl-tool,
-  .yl-now__mark,
-  .yl-chat__send,
+  .yl-acc[data-open] .yl-now__mark:not(.f-agentset-cont__mark),
+  .yl-chat__send:not(:disabled):not([data-stop]),
+  .yl-chat__send[data-stop],
+  .yl-chat__card:focus-within::after,
+  .yl-chat__card[data-working]::after,
   .nd-check path {
     animation: none;
   }
-  .yl-chat__card:focus-within::after {
-    animation: none;
-  }
+}
+
+/* Without the GPU (`data-eg-lite`, set by the shell): every blurred, glowing or looping effect
+   costs a whole frame, and streamed text drew at 17 frames a second. */
+html[data-eg-lite] .yl-w,
+html[data-eg-lite] .nd-effort__fill::before,
+html[data-eg-lite] .yl-acc[data-open] .yl-now__mark:not(.f-agentset-cont__mark),
+html[data-eg-lite] .yl-chat__send:not(:disabled):not([data-stop]),
+html[data-eg-lite] .yl-chat__send[data-stop],
+html[data-eg-lite] .yl-chat__card:focus-within::after,
+html[data-eg-lite] .yl-chat__card[data-working]::after,
+html[data-eg-lite] .yl-crow,
+html[data-eg-lite] .yl-ptab,
+html[data-eg-lite] .yl-dd .yl-dd__item,
+html[data-eg-lite] .yl-dd .yl-dd__heading {
+  animation: none;
+}
+
+html[data-eg-lite] .nd-effort .nd-effort__thumb {
+  filter: none;
 }

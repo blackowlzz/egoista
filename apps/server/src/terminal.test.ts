@@ -22,6 +22,11 @@ import {
 import { PRODUCT_NAME } from '@harness/contracts/product'
 
 describe('TerminalManager', () => {
+  // The real shells here are typed POSIX commands: the machine's own SHELL (fish, say) would
+  // not understand them.
+  beforeAll(() => void vi.stubEnv('SHELL', '/bin/sh'))
+  afterAll(() => void vi.unstubAllEnvs())
+
   it.each(['owner', 'project:/workspace'])(
     'closes the lost workspace open for %s without spawning or touching another owner',
     async (owner) => {

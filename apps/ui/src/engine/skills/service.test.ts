@@ -275,7 +275,7 @@ describe('the skills half of the engine', () => {
       id: 'review',
       name: 'review',
       description: 'Reviews a change',
-      source: { type: 'folder', path: 'D:\app\.agents\skills\review' },
+      source: { type: 'folder', path: 'D:\\app\\.agents\\skills\\review' },
       scope: 'project',
       enabled: true,
       dependencyErrors: [],

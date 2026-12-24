@@ -198,7 +198,6 @@ const OpenCodeV2CatalogModelSchema = z.object({
   providerID: z.string(),
   variants: JsonRpcValueSchema.optional(),
 })
-const ModelEnvelopeSchema = z.object({ data: z.array(OpenCodeV2CatalogModelSchema) })
 /**
  * `GET /config/providers`, captured from 1.18.13: only the providers OpenCode
  * can reach (a stored credential, a provider key in the environment, a config

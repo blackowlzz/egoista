@@ -61,7 +61,7 @@ describe('createWorktree', () => {
   })
   it('starts from a branch that shares its name with a tag', async () => {
     git(repo, 'branch', 'release')
-    git(repo, 'tag', 'release')
+    git(repo, 'tag', '--no-sign', 'release')
     const worktree = await createWorktree(repo, 'thread-from-release', root, 'release')
     expect(git(worktree.path, 'show', 'HEAD:file.txt')).toBe('original\n')
   })
