@@ -11,3 +11,15 @@ export function keepPath(file: File, path: string) {
 
 export const pathOf = (file: File): string | undefined =>
   kept.get(file) ?? (window.yolren?.pathForFile(file) || undefined)
+
+/** The path of a file that has none the page can name (picked or pasted in a webview): the shell
+    keeps a copy an agent can read. Undefined without such a shell, or when it refuses the file. */
+export async function keptPath(file: File): Promise<string | undefined> {
+  try {
+    const path = await window.yolren?.keepFile?.(file)
+    if (path) keepPath(file, path)
+    return path || undefined
+  } catch {
+    return undefined
+  }
+}

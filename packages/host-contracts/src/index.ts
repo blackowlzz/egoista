@@ -703,6 +703,8 @@ export type DesktopBridge = {
   trash(path: string): Promise<boolean>
   reveal(path: string): void
   pathForFile(file: File): string
+  /** Keeps a file that has no path the page can name; its path. Absent where every file has one. */
+  keepFile?(file: File): Promise<string>
   popOut(): void
   setPinned(pinned: boolean): void
   notify(note: { title: string; body: string; tag: string }): void

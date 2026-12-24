@@ -34,7 +34,12 @@ function pnpm(args, extraEnv = {}) {
     shell: windows,
     // pnpm 11 checks node_modules against the lockfile before every run and offers to rebuild them;
     // that must never happen from this script.
-    env: { ...process.env, npm_config_verify_deps_before_run: 'false', pnpm_config_verify_deps_before_run: 'false', ...extraEnv },
+    env: {
+      ...process.env,
+      npm_config_verify_deps_before_run: 'false',
+      pnpm_config_verify_deps_before_run: 'false',
+      ...extraEnv,
+    },
   })
   if (run.status !== 0) throw new Error(`pnpm ${args.join(' ')} failed (${run.status})`)
 }
@@ -96,9 +101,15 @@ if (existsSync(prebuilds)) {
     if (name !== mine) rmSync(path.join(prebuilds, name), { recursive: true, force: true })
   }
 }
+// The workspace's own packages run from dist/; their sources and tests stay home.
+const own = path.join(modules, '@harness')
+for (const folder of [server, ...readdirSync(own).map((name) => path.join(own, name))]) {
+  for (const extra of ['src', 'tsconfig.json', 'tsconfig.tsbuildinfo'])
+    rmSync(path.join(folder, extra), { recursive: true, force: true })
+}
 const removed = sweep(
   server,
-  (name, isDir) => (!isDir && (name.endsWith('.map') || name.endsWith('.d.ts'))) || (isDir && name === 'test'),
+  (name, isDir) => (!isDir && /\.(map|d\.[cm]?ts)$/.test(name)) || (isDir && name === 'test'),
 )
 console.log(`removed ${removed} files that are not needed at run time`)
 
@@ -108,7 +119,9 @@ if (!windows) chmodSync(node, 0o755)
 
 const size = (dir) =>
   readdirSync(dir, { withFileTypes: true }).reduce(
-    (sum, e) => sum + (e.isDirectory() ? size(path.join(dir, e.name)) : statSync(path.join(dir, e.name)).size),
+    (sum, e) =>
+      sum +
+      (e.isDirectory() ? size(path.join(dir, e.name)) : statSync(path.join(dir, e.name)).size),
     0,
   )
 console.log(`staged ${path.relative(root, out)}: ${(size(out) / 1048576).toFixed(0)} MB`)

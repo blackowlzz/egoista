@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "src-tauri"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 publish = false
 
@@ -19,7 +19,7 @@ tracing = "0.1"
 lto = "thin"
 codegen-units = 1
 strip = true
-panic = "abort"
+# Panics unwind: crates/proc catches those of its handlers, and one in a task must not end the app.
 opt-level = 3
 
 # `cargo run` is a debug build: unoptimised tokio/serde/sqlite and host code made the app slow

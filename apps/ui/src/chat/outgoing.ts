@@ -1,5 +1,5 @@
 import type { AgentId, ChatEffort, ChatMode, ChatPart, ChatSetup } from '@yolren/contracts'
-import { pathOf } from '../features/answers/paths'
+import { keptPath, pathOf } from '../features/answers/paths'
 import { mentionWords, type Attachment, type Part } from '../message'
 import { agentOf, canRun, carryEffort, defaultModel, modelById, modelKey } from '../models'
 
@@ -66,7 +66,7 @@ export async function outgoing(
       })
       continue
     }
-    const path = pathOf(item.file)
+    const path = pathOf(item.file) ?? (await keptPath(item.file))
     if (path) out.push({ file: { name: item.name, path } })
     else if (item.file.size <= TEXT_MAX)
       out.push({ file: { name: item.name, text: await item.file.text() } })

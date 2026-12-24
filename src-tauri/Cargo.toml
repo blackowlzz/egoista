@@ -25,6 +25,15 @@ tracing.workspace = true
 egoista-host = { path = "../crates/host" }
 egoista-proc = { path = "../crates/proc" }
 trash = "5"
+tauri-plugin-single-instance = "2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+uuid = { version = "1", features = ["v4"] }
+percent-encoding = "2"
+
+# The versions Tauri itself uses: windows.rs listens to the webview's own drag signals.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3"
+gtk = "0.19"
 
 [features]
 default = ["custom-protocol"]

@@ -35,6 +35,10 @@ const toDesktop = parentPort
       }
     : undefined
 
+// The Tauri shell holds this server's stdin open for as long as it lives.
+const stopWithStdin = process.env['HARNESS_STOP_WITH_STDIN'] === '1'
+delete process.env['HARNESS_STOP_WITH_STDIN']
+
 const port = Number(process.env['HARNESS_PORT'] ?? DEFAULT_PORT)
 const server = startServer({
   port,
@@ -75,5 +79,12 @@ process.on('message', shutdownMessage)
 // lease against the next launch. Losing the parent's IPC channel means no one
 // owns this server any more. Without an IPC channel this never fires.
 process.on('disconnect', shutdown)
+// The same for the Tauri shell, which has no IPC channel: its end of the pipe closes when it
+// asks for a stop, and also when it crashes or is killed.
+if (stopWithStdin) {
+  process.stdin.on('error', shutdown)
+  process.stdin.on('close', shutdown)
+  process.stdin.resume()
+}
 
 parentPort?.on('message', (event) => shutdownMessage(event.data))

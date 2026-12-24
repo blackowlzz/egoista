@@ -1,7 +1,13 @@
 use std::path::{Component, Path, PathBuf};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
+
+/// Opens folders and trash off the main thread, which draws the window.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    tauri::async_runtime::spawn_blocking(work).await.ok()
+}
 
 /// Port of `trashablePath` in `luneri-ipc.ts`: absolute, not a root, not the home folder or
 /// anything that holds it, nothing of the app's own data.
@@ -29,31 +35,54 @@ pub async fn open_folder(app: AppHandle) -> Option<String> {
     app.dialog().file().pick_folder(move |f| {
         let _ = tx.send(f.map(|p| p.to_string()));
     });
-    let picked = rx.await.ok().flatten();
-    eprintln!("[open_folder] picked: {picked:?}");
-    picked
+    rx.await.ok().flatten()
 }
 
 #[tauri::command]
-pub fn trash(app: AppHandle, path: String) -> bool {
+pub async fn trash(app: AppHandle, path: String) -> bool {
     let data = app.path().app_data_dir().unwrap_or_default();
     let home = app.path().home_dir().unwrap_or_default();
     match trashable(&path, &data, &home) {
-        Some(p) => ::trash::delete(p).is_ok(),
+        Some(p) => blocking(move || ::trash::delete(p).is_ok()).await.unwrap_or(false),
         None => false,
     }
 }
 
 #[tauri::command]
-pub fn reveal(app: AppHandle, path: String) {
+pub async fn reveal(path: String) {
     if Path::new(&path).is_absolute() && !path.contains('\0') {
-        let _ = tauri_plugin_opener::reveal_item_in_dir(path);
-        let _ = app;
+        let _ = blocking(move || tauri_plugin_opener::reveal_item_in_dir(path).is_ok()).await;
     }
 }
 
+/// The folders among what was dropped on the sidebar.
 #[tauri::command]
-pub fn pop_out() {}
+pub async fn dropped_folders(paths: Vec<String>) -> Vec<String> {
+    egoista_host::paths::dropped_folder_paths(&paths).await
+}
+
+/// Keeps a file the page has no path for (picked with a file input, pasted, or dropped where the
+/// system names none), so an agent can read it; its path. The bytes are the request's body.
+#[tauri::command]
+pub async fn keep_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("no file".into()) };
+    let name = request.headers().get("x-file-name").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let name = percent_encoding::percent_decode_str(name).decode_utf8_lossy().into_owned();
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    // No type: only the page's own pictures are checked by it, and those travel in the message.
+    let payload = egoista_host::paths::PastedPayload { name, r#type: String::new(), bytes: bytes.clone() };
+    let kept = egoista_host::paths::save_pasted_file(&data, payload).await.map_err(|e| e.to_string())?;
+    Ok(kept.to_string_lossy().into_owned())
+}
+
+/// Opens the side chat in a window of its own, or brings it forward. Async: building a window
+/// from a synchronous command deadlocks on Windows.
+#[tauri::command]
+pub async fn pop_out(app: AppHandle) {
+    if let Err(error) = crate::windows::open_side_chat(&app) {
+        tracing::error!("cannot open the side chat's window: {error}");
+    }
+}
 
 #[tauri::command]
 pub fn set_pinned(window: WebviewWindow, pinned: bool) {
@@ -64,11 +93,47 @@ pub fn set_pinned(window: WebviewWindow, pinned: bool) {
 pub struct Note {
     title: String,
     body: String,
+    #[serde(default)]
+    tag: String,
 }
 
+/// The notifications shown lately: their number, the window that asked, and its own tag for them.
+#[derive(Default)]
+pub struct Notes {
+    last: i32,
+    shown: std::collections::VecDeque<(i32, String, String)>,
+}
+
+const NOTES_KEPT: usize = 64;
+
 #[tauri::command]
-pub fn notify(app: AppHandle, note: Note) {
-    let _ = app.notification().builder().title(note.title).body(note.body).show();
+pub fn notify(window: WebviewWindow, notes: State<'_, Mutex<Notes>>, note: Note) {
+    let id = {
+        let mut notes = notes.lock().unwrap_or_else(|e| e.into_inner());
+        notes.last = notes.last.wrapping_add(1);
+        let id = notes.last;
+        notes.shown.push_back((id, window.label().to_owned(), note.tag));
+        if notes.shown.len() > NOTES_KEPT {
+            notes.shown.pop_front();
+        }
+        id
+    };
+    let _ = window.notification().builder().id(id).title(note.title).body(note.body).show();
+}
+
+/// A notification was pressed: its window comes forward and opens what it was about.
+pub fn notification_pressed(app: &AppHandle, id: i32) {
+    let found = {
+        let notes = app.state::<Mutex<Notes>>();
+        let mut notes = notes.lock().unwrap_or_else(|e| e.into_inner());
+        let at = notes.shown.iter().position(|(shown, ..)| *shown == id);
+        at.and_then(|at| notes.shown.remove(at))
+    };
+    let Some((_, label, tag)) = found else { return };
+    if let Some(window) = app.get_webview_window(&label) {
+        crate::windows::bring_forward(&window);
+        let _ = app.emit_to(label, "shell://notification-click", tag);
+    }
 }
 
 #[tauri::command]
